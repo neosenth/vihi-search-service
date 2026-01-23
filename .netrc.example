@@ -1,0 +1,3 @@
+machine git.xsenth.com
+  login YOUR_USERNAME
+  password YOUR_ACCESS_TOKEN

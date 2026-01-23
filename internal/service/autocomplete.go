@@ -1,0 +1,147 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+// AutocompleteService handles autocomplete search suggestions
+type AutocompleteService struct {
+	redis  *redis.Client
+	prefix string
+}
+
+// NewAutocompleteService creates a new autocomplete service
+func NewAutocompleteService(redisClient *redis.Client, keyPrefix string) *AutocompleteService {
+	return &AutocompleteService{
+		redis:  redisClient,
+		prefix: keyPrefix,
+	}
+}
+
+// GetSuggestions returns autocomplete suggestions for a query prefix
+func (s *AutocompleteService) GetSuggestions(ctx context.Context, query string, limit int) ([]string, error) {
+	if s.redis == nil {
+		return []string{}, nil // Return empty if Redis not available
+	}
+
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	query = strings.TrimSpace(strings.ToLower(query))
+	if len(query) == 0 {
+		return []string{}, nil
+	}
+
+	// Use Redis sorted sets for autocomplete
+	// Key format: search-service:autocomplete:{prefix}
+	key := fmt.Sprintf("%s:autocomplete:%s", s.prefix, query)
+
+	// Get suggestions using ZRANGE (sorted by score, descending)
+	// We use ZREVRANGE to get most popular first
+	suggestions, err := s.redis.ZRevRange(ctx, key, 0, int64(limit-1)).Result()
+	if err != nil {
+		return []string{}, fmt.Errorf("failed to get autocomplete suggestions: %w", err)
+	}
+
+	// If no exact prefix match, try fuzzy matching with common prefixes
+	if len(suggestions) == 0 && len(query) >= 2 {
+		// Try shorter prefixes for fuzzy matching
+		for i := len(query) - 1; i >= 2 && len(suggestions) < limit; i-- {
+			prefix := query[:i]
+			fuzzyKey := fmt.Sprintf("%s:autocomplete:%s", s.prefix, prefix)
+			fuzzySuggestions, err := s.redis.ZRevRange(ctx, fuzzyKey, 0, int64(limit-1)).Result()
+			if err == nil && len(fuzzySuggestions) > 0 {
+				// Filter to only include suggestions that start with the full query
+				for _, sug := range fuzzySuggestions {
+					if strings.HasPrefix(strings.ToLower(sug), query) && len(suggestions) < limit {
+						// Check if not already in suggestions
+						found := false
+						for _, existing := range suggestions {
+							if existing == sug {
+								found = true
+								break
+							}
+						}
+						if !found {
+							suggestions = append(suggestions, sug)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return suggestions, nil
+}
+
+// RecordSearch records a search query for autocomplete and analytics
+func (s *AutocompleteService) RecordSearch(ctx context.Context, query string) error {
+	if s.redis == nil {
+		return nil // Silently fail if Redis not available
+	}
+
+	query = strings.TrimSpace(strings.ToLower(query))
+	if len(query) < 2 {
+		return nil // Don't record very short queries
+	}
+
+	now := time.Now().Unix()
+
+	// Record in autocomplete sorted sets for each prefix
+	// This allows fast prefix-based autocomplete
+	for i := 2; i <= len(query); i++ {
+		prefix := query[:i]
+		key := fmt.Sprintf("%s:autocomplete:%s", s.prefix, prefix)
+		
+		// Increment score (score = timestamp for recency, or count for popularity)
+		// Using timestamp ensures recent searches appear first
+		s.redis.ZAdd(ctx, key, redis.Z{
+			Score:  float64(now),
+			Member: query,
+		})
+		
+		// Keep only top 1000 suggestions per prefix to prevent memory bloat
+		s.redis.ZRemRangeByRank(ctx, key, 0, -1001)
+		
+		// Set expiration (30 days)
+		s.redis.Expire(ctx, key, 30*24*time.Hour)
+	}
+
+	// Record in analytics
+	analyticsKey := fmt.Sprintf("%s:analytics:searches", s.prefix)
+	s.redis.ZIncrBy(ctx, analyticsKey, 1, query)
+	s.redis.Expire(ctx, analyticsKey, 90*24*time.Hour) // Keep for 90 days
+
+	return nil
+}
+
+// GetPopularSearches returns the most popular search queries
+func (s *AutocompleteService) GetPopularSearches(ctx context.Context, limit int) ([]string, error) {
+	if s.redis == nil {
+		return []string{}, nil
+	}
+
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	analyticsKey := fmt.Sprintf("%s:analytics:searches", s.prefix)
+	suggestions, err := s.redis.ZRevRange(ctx, analyticsKey, 0, int64(limit-1)).Result()
+	if err != nil {
+		return []string{}, fmt.Errorf("failed to get popular searches: %w", err)
+	}
+
+	return suggestions, nil
+}

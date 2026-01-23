@@ -1,0 +1,107 @@
+package cache
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
+)
+
+// RedisCache provides Redis-based caching for search results
+type RedisCache struct {
+	client *redis.Client
+	prefix string
+}
+
+// NewRedisCache creates a new Redis cache
+func NewRedisCache(client *redis.Client, prefix string) *RedisCache {
+	return &RedisCache{
+		client: client,
+		prefix: prefix,
+	}
+}
+
+// GetSearchResults retrieves cached search results
+func (c *RedisCache) GetSearchResults(ctx context.Context, query string, types []searchv1.SearchType) (*searchv1.SearchResponse, error) {
+	if c.client == nil {
+		return nil, fmt.Errorf("redis client not initialized")
+	}
+
+	key := c.getSearchKey(query, types)
+	data, err := c.client.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return nil, nil // Cache miss
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get from cache: %w", err)
+	}
+
+	var response searchv1.SearchResponse
+	if err := json.Unmarshal([]byte(data), &response); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal cached response: %w", err)
+	}
+
+	return &response, nil
+}
+
+// SetSearchResults caches search results
+func (c *RedisCache) SetSearchResults(ctx context.Context, query string, types []searchv1.SearchType, response *searchv1.SearchResponse, ttl time.Duration) error {
+	if c.client == nil {
+		return nil // Cache disabled
+	}
+
+	key := c.getSearchKey(query, types)
+	data, err := json.Marshal(response)
+	if err != nil {
+		return fmt.Errorf("failed to marshal response: %w", err)
+	}
+
+	if err := c.client.Set(ctx, key, data, ttl).Err(); err != nil {
+		return fmt.Errorf("failed to set cache: %w", err)
+	}
+
+	return nil
+}
+
+// InvalidateSearchResults invalidates cached search results for a query
+func (c *RedisCache) InvalidateSearchResults(ctx context.Context, query string) error {
+	if c.client == nil {
+		return nil
+	}
+
+	// Invalidate all type combinations for this query
+	patterns := []string{
+		c.getSearchKey(query, nil),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_USERS}),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_VIDEOS}),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_HASHTAGS}),
+	}
+
+	for _, pattern := range patterns {
+		if err := c.client.Del(ctx, pattern).Err(); err != nil {
+			// Log but don't fail
+			fmt.Printf("Warning: failed to invalidate cache key %s: %v\n", pattern, err)
+		}
+	}
+
+	return nil
+}
+
+// getSearchKey generates a cache key for a search query
+func (c *RedisCache) getSearchKey(query string, types []searchv1.SearchType) string {
+	typeStr := "all"
+	if len(types) > 0 {
+		typeStr = ""
+		for i, t := range types {
+			if i > 0 {
+				typeStr += ","
+			}
+			typeStr += t.String()
+		}
+	}
+	return fmt.Sprintf("%s:search:%s:%s", c.prefix, query, typeStr)
+}

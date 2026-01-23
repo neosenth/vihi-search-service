@@ -1,0 +1,241 @@
+package aggregator
+
+import (
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"vihi-search-service/internal/client"
+
+	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
+)
+
+// ResultAggregator aggregates and ranks search results from multiple sources
+type ResultAggregator struct{}
+
+// NewResultAggregator creates a new result aggregator
+func NewResultAggregator() *ResultAggregator {
+	return &ResultAggregator{}
+}
+
+// AggregateAndRank combines results from all sources and ranks them by relevance
+func (a *ResultAggregator) AggregateAndRank(
+	query string,
+	userResults []*client.UserSearchResult,
+	videoResults []*client.VideoSearchResult,
+	hashtagResults []*client.HashtagSearchResult,
+) []*searchv1.SearchResult {
+	queryLower := strings.ToLower(strings.TrimSpace(query))
+	results := make([]*searchv1.SearchResult, 0)
+
+	// Add user results
+	for _, user := range userResults {
+		score := a.calculateUserRelevance(user, queryLower)
+		results = append(results, &searchv1.SearchResult{
+			Type:           searchv1.SearchType_SEARCH_TYPE_USERS,
+			RelevanceScore: score,
+			Entity: &searchv1.SearchResult_User{
+				User: &searchv1.UserResult{
+					Id:            user.ID.String(),
+					Username:      user.Username,
+					AvatarUrl:     getStringValue(user.AvatarURL),
+					Bio:           getStringValue(user.Bio),
+					FollowerCount: user.FollowerCount,
+					FirstName:     getStringValue(user.FirstName),
+					LastName:      getStringValue(user.LastName),
+				},
+			},
+		})
+	}
+
+	// Add video results
+	for _, video := range videoResults {
+		score := a.calculateVideoRelevance(video, queryLower)
+		results = append(results, &searchv1.SearchResult{
+			Type:           searchv1.SearchType_SEARCH_TYPE_VIDEOS,
+			RelevanceScore: score,
+			Entity: &searchv1.SearchResult_Video{
+				Video: &searchv1.VideoResult{
+					Id:              video.ID.String(),
+					UserId:          video.UserID.String(),
+					Description:     getStringValue(video.Description),
+					ThumbnailUrl:    getStringValue(video.ThumbnailURL),
+					ViewCount:       video.ViewCount,
+					LikeCount:       video.LikeCount,
+					CreatorUsername: video.CreatorUsername,
+					CreatorAvatarUrl: getStringValue(video.CreatorAvatarURL),
+					PublishedAt:     getUnixTime(video.PublishedAt),
+				},
+			},
+		})
+	}
+
+	// Add hashtag results
+	for _, hashtag := range hashtagResults {
+		score := a.calculateHashtagRelevance(hashtag, queryLower)
+		results = append(results, &searchv1.SearchResult{
+			Type:           searchv1.SearchType_SEARCH_TYPE_HASHTAGS,
+			RelevanceScore: score,
+			Entity: &searchv1.SearchResult_Hashtag{
+				Hashtag: &searchv1.HashtagResult{
+					Id:       hashtag.ID.String(),
+					Name:     hashtag.Name,
+					UseCount: hashtag.UseCount,
+				},
+			},
+		})
+	}
+
+	// Sort by relevance score (descending)
+	sort.Slice(results, func(i, j int) bool {
+		return results[i].RelevanceScore > results[j].RelevanceScore
+	})
+
+	return results
+}
+
+// calculateUserRelevance calculates relevance score for a user result
+func (a *ResultAggregator) calculateUserRelevance(user *client.UserSearchResult, queryLower string) float64 {
+	score := 0.0
+	usernameLower := strings.ToLower(user.Username)
+
+	// Exact match gets highest score
+	if usernameLower == queryLower {
+		score += 100.0
+	} else if strings.HasPrefix(usernameLower, queryLower) {
+		// Prefix match gets high score
+		score += 50.0
+	} else if strings.Contains(usernameLower, queryLower) {
+		// Partial match gets medium score
+		score += 20.0
+	}
+
+	// Check first name and last name
+	if user.FirstName != nil {
+		firstNameLower := strings.ToLower(*user.FirstName)
+		if firstNameLower == queryLower {
+			score += 80.0
+		} else if strings.HasPrefix(firstNameLower, queryLower) {
+			score += 40.0
+		} else if strings.Contains(firstNameLower, queryLower) {
+			score += 15.0
+		}
+	}
+
+	if user.LastName != nil {
+		lastNameLower := strings.ToLower(*user.LastName)
+		if lastNameLower == queryLower {
+			score += 80.0
+		} else if strings.HasPrefix(lastNameLower, queryLower) {
+			score += 40.0
+		} else if strings.Contains(lastNameLower, queryLower) {
+			score += 15.0
+		}
+	}
+
+	// Check bio
+	if user.Bio != nil {
+		bioLower := strings.ToLower(*user.Bio)
+		if strings.Contains(bioLower, queryLower) {
+			score += 10.0
+		}
+	}
+
+	// Add follower count boost (logarithmic to prevent dominance)
+	if user.FollowerCount > 0 {
+		score += math.Log10(float64(user.FollowerCount)+1) * 5
+	}
+
+	return score
+}
+
+// calculateVideoRelevance calculates relevance score for a video result
+func (a *ResultAggregator) calculateVideoRelevance(video *client.VideoSearchResult, queryLower string) float64 {
+	score := 0.0
+
+	// Check description
+	if video.Description != nil {
+		descLower := strings.ToLower(*video.Description)
+		if strings.Contains(descLower, queryLower) {
+			// Count occurrences for better ranking
+			occurrences := strings.Count(descLower, queryLower)
+			score += float64(occurrences) * 15.0
+
+			// Boost if query appears at the beginning
+			if strings.HasPrefix(descLower, queryLower) {
+				score += 20.0
+			}
+		}
+	}
+
+	// Check creator username
+	creatorLower := strings.ToLower(video.CreatorUsername)
+	if strings.Contains(creatorLower, queryLower) {
+		score += 10.0
+	}
+
+	// Add view count boost (logarithmic)
+	if video.ViewCount > 0 {
+		score += math.Log10(float64(video.ViewCount)+1) * 2
+	}
+
+	// Add like count boost (logarithmic)
+	if video.LikeCount > 0 {
+		score += math.Log10(float64(video.LikeCount)+1) * 1.5
+	}
+
+	// Recency boost (recent videos get slight boost)
+	if video.PublishedAt != nil {
+		daysSincePublished := time.Since(*video.PublishedAt).Hours() / 24
+		if daysSincePublished < 7 {
+			score += 5.0 // Boost for videos less than a week old
+		} else if daysSincePublished < 30 {
+			score += 2.0 // Small boost for videos less than a month old
+		}
+	}
+
+	return score
+}
+
+// calculateHashtagRelevance calculates relevance score for a hashtag result
+func (a *ResultAggregator) calculateHashtagRelevance(hashtag *client.HashtagSearchResult, queryLower string) float64 {
+	score := 0.0
+	nameLower := strings.ToLower(hashtag.Name)
+
+	// Remove # from query if present
+	queryClean := strings.TrimPrefix(queryLower, "#")
+
+	// Exact match gets highest score
+	if nameLower == queryClean {
+		score += 100.0
+	} else if strings.HasPrefix(nameLower, queryClean) {
+		// Prefix match gets high score
+		score += 50.0
+	} else if strings.Contains(nameLower, queryClean) {
+		// Partial match gets medium score
+		score += 20.0
+	}
+
+	// Add use count boost (logarithmic)
+	if hashtag.UseCount > 0 {
+		score += math.Log10(float64(hashtag.UseCount)+1) * 3
+	}
+
+	return score
+}
+
+// Helper functions
+func getStringValue(ptr *string) string {
+	if ptr == nil {
+		return ""
+	}
+	return *ptr
+}
+
+func getUnixTime(t *time.Time) int64 {
+	if t == nil {
+		return 0
+	}
+	return t.Unix()
+}
