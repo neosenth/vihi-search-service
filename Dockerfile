@@ -7,9 +7,9 @@ RUN apk add --no-cache git ca-certificates tzdata
 # Set working directory
 WORKDIR /app
 
-# Copy .netrc for private repository access (if exists)
-COPY .netrc* /root/.netrc
-RUN if [ -f /root/.netrc ]; then chmod 600 /root/.netrc; fi
+# Copy .netrc for private repository access
+COPY .netrc /root/.netrc
+RUN chmod 600 /root/.netrc
 
 # Copy go mod files
 COPY go.mod go.sum ./
