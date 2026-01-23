@@ -1,0 +1,21 @@
+-- ============================================================================
+-- Search Service: Initial Schema Migration
+-- ============================================================================
+-- 
+-- NOTE: The Search Service is a stateless microservice that does not require
+-- a database schema. It communicates with other services (User Service, Video
+-- Service, Interactions Service) via gRPC/ConnectRPC and uses Redis for
+-- caching and autocomplete functionality.
+--
+-- This migration file exists for consistency with other services and to
+-- document that no database setup is required for the Search Service.
+--
+-- Dependencies:
+-- - Redis: Used for caching search results and autocomplete suggestions
+-- - User Service: Provides user search functionality
+-- - Video Service: Provides video and hashtag search functionality
+-- - Interactions Service: Provides personalization data
+-- ============================================================================
+
+-- No database schema required for Search Service
+-- This file is intentionally empty

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/google/uuid"
 
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	ixnsv1 "git.xsenth.com/neosenth/vihi-gen-go/ixns/v1"
@@ -73,7 +72,7 @@ func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string
 	for _, cp := range resp.Msg.ContentPreferences {
 		contentPrefs = append(contentPrefs, ContentPreference{
 			Category:      cp.Category,
-			AffinityScore: cp.AffinityScore,
+			AffinityScore: float64(cp.AffinityScore), // Convert float32 to float64
 		})
 	}
 
