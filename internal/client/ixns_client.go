@@ -15,14 +15,16 @@ import (
 
 // IxnsClient handles communication with the Interactions Service
 type IxnsClient struct {
-	client ixnsv1connect.InteractionsServiceClient
-	config IxnsClientConfig
+	client      ixnsv1connect.InteractionsServiceClient
+	config      IxnsClientConfig
+	serviceName string // Name of this service for service-to-service calls
 }
 
 // IxnsClientConfig holds configuration for the ixns client
 type IxnsClientConfig struct {
-	BaseURL string
-	Timeout time.Duration
+	BaseURL    string
+	Timeout    time.Duration
+	ServiceName string // Name of this service
 }
 
 // UserEngagementProfile represents user engagement data for personalization
@@ -52,16 +54,20 @@ func NewIxnsClient(cfg IxnsClientConfig) *IxnsClient {
 	)
 
 	return &IxnsClient{
-		client: client,
-		config: cfg,
+		client:      client,
+		config:      cfg,
+		serviceName: cfg.ServiceName,
 	}
 }
 
-// GetUserEngagementProfile retrieves user engagement profile for personalization
+// GetUserEngagementProfile retrieves user engagement profile for personalization (internal endpoint)
 func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string) (*UserEngagementProfile, error) {
 	req := connect.NewRequest(&ixnsv1.GetUserEngagementProfileRequest{
 		UserId: userID,
 	})
+
+	// Add service header for internal endpoint access
+	req.Header().Set("X-Service-Name", c.serviceName)
 
 	resp, err := c.client.GetUserEngagementProfile(ctx, req)
 	if err != nil {
@@ -135,8 +141,7 @@ func (c *IxnsClient) GetUserBookmarks(ctx context.Context, userID string, limit 
 	return videoIDs, nil
 }
 
-// BatchGetVideoInteractionStates retrieves interaction states for multiple videos
-// Note: This requires authentication - user_id should be in context from auth middleware
+// BatchGetVideoInteractionStates retrieves interaction states for multiple videos (internal endpoint)
 func (c *IxnsClient) BatchGetVideoInteractionStates(ctx context.Context, userID string, videoIDs []string) (map[string]*VideoInteractionState, error) {
 	if len(videoIDs) == 0 {
 		return make(map[string]*VideoInteractionState), nil
@@ -146,9 +151,9 @@ func (c *IxnsClient) BatchGetVideoInteractionStates(ctx context.Context, userID 
 		VideoIds: videoIDs,
 	})
 
-	// Note: BatchGetVideoInteractionStates uses authenticated user from context
-	// If search service doesn't have auth context, this will fail
-	// We'll handle the error gracefully in personalization
+	// Add service header for internal endpoint access
+	req.Header().Set("X-Service-Name", c.serviceName)
+
 	resp, err := c.client.BatchGetVideoInteractionStates(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get video interaction states: %w", err)

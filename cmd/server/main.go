@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/net/http2"
@@ -20,6 +21,7 @@ import (
 	"vihi-search-service/internal/client"
 	"vihi-search-service/internal/config"
 	"vihi-search-service/internal/handler"
+	"vihi-search-service/internal/middleware"
 	"vihi-search-service/internal/service"
 
 	searchv1connect "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
@@ -93,8 +95,9 @@ func main() {
 
 	// Initialize ixns service client for personalization
 	ixnsClient := client.NewIxnsClient(client.IxnsClientConfig{
-		BaseURL: cfg.IxnsService.URL,
-		Timeout: cfg.IxnsService.Timeout,
+		BaseURL:    cfg.IxnsService.URL,
+		Timeout:    cfg.IxnsService.Timeout,
+		ServiceName: cfg.Service.ServiceName,
 	})
 	logger.Info("Initialized Interactions Service client", "url", cfg.IxnsService.URL)
 
@@ -138,11 +141,16 @@ func main() {
 	// Initialize handler
 	searchHandler := handler.NewSearchHandler(searchService)
 
+	// Create interceptors
+	interceptors := connect.WithInterceptors(
+		middleware.NewAuthInterceptor(cfg),
+	)
+
 	// Create HTTP mux
 	mux := http.NewServeMux()
 
 	// Register search service
-	path, handler := searchv1connect.NewSearchServiceHandler(searchHandler)
+	path, handler := searchv1connect.NewSearchServiceHandler(searchHandler, interceptors)
 	mux.Handle(path, handler)
 
 	// Register gRPC reflection if enabled

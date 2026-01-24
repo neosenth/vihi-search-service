@@ -55,7 +55,9 @@ type ServiceConfig struct {
 	DefaultPageSize int
 	MaxPageSize     int
 	MaxQueryLength  int
-	DefaultLimit    int
+	DefaultLimit      int
+	ServiceName     string           // Name of this service
+	InternalEndpoints map[string]bool  // Service-to-service only RPCs
 }
 
 type Config struct {
@@ -126,6 +128,8 @@ func Load() *Config {
 			MaxPageSize:     getEnvAsInt("MAX_PAGE_SIZE", 100),
 			MaxQueryLength:  getEnvAsInt("MAX_QUERY_LENGTH", 100),
 			DefaultLimit:    getEnvAsInt("DEFAULT_LIMIT", 20),
+			ServiceName:     getEnv("SERVICE_NAME", "search-service"),
+			InternalEndpoints: make(map[string]bool),
 		},
 	}
 
