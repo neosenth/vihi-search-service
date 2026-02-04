@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
@@ -39,9 +38,7 @@ type UserSearchResult struct {
 
 // NewUserClient creates a new User Service client
 func NewUserClient(cfg UserClientConfig) *UserClient {
-	httpClient := &http.Client{
-		Timeout: cfg.Timeout,
-	}
+	httpClient := newHTTP2Client(cfg.Timeout)
 
 	client := userv1connect.NewUserServiceClient(
 		httpClient,

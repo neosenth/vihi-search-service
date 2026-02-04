@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
@@ -48,9 +47,7 @@ type HashtagSearchResult struct {
 
 // NewVideoClient creates a new Video Service client
 func NewVideoClient(cfg VideoClientConfig) *VideoClient {
-	httpClient := &http.Client{
-		Timeout: cfg.Timeout,
-	}
+	httpClient := newHTTP2Client(cfg.Timeout)
 
 	client := videov1connect.NewVideoServiceClient(
 		httpClient,

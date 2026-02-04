@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -146,15 +146,15 @@ func (s *SearchService) Search(
 
 	// Handle errors (log but don't fail the whole request)
 	if userErr != nil {
-		fmt.Printf("Warning: user search failed: %v\n", userErr)
+		slog.Warn("user search upstream failed", "error", userErr, "query", query)
 		userResults = []*client.UserSearchResult{}
 	}
 	if videoErr != nil {
-		fmt.Printf("Warning: video search failed: %v\n", videoErr)
+		slog.Warn("video search upstream failed", "error", videoErr, "query", query)
 		videoResults = []*client.VideoSearchResult{}
 	}
 	if hashtagErr != nil {
-		fmt.Printf("Warning: hashtag search failed: %v\n", hashtagErr)
+		slog.Warn("hashtag search upstream failed", "error", hashtagErr, "query", query)
 		hashtagResults = []*client.HashtagSearchResult{}
 	}
 
@@ -220,8 +220,8 @@ func (s *SearchService) Search(
 		},
 	}
 
-	// Cache results if enabled
-	if s.config.Cache.Enabled && s.cache != nil {
+	// Cache results if enabled (do not cache empty results to avoid masking upstream failures)
+	if s.config.Cache.Enabled && s.cache != nil && totalResults > 0 {
 		// Determine TTL based on result type
 		ttl := s.config.Cache.UserTTL
 		if searchVideos {
@@ -231,8 +231,7 @@ func (s *SearchService) Search(
 		}
 
 		if err := s.cache.SetSearchResults(ctx, query, types, response, ttl); err != nil {
-			// Log but don't fail
-			fmt.Printf("Warning: failed to cache search results: %v\n", err)
+			slog.Warn("failed to cache search results", "error", err, "query", query)
 		}
 	}
 
@@ -261,8 +260,7 @@ func (s *SearchService) SearchAutocomplete(
 
 	suggestions, err := s.autocomplete.GetSuggestions(ctx, query, limit)
 	if err != nil {
-		// Log but don't fail
-		fmt.Printf("Warning: autocomplete failed: %v\n", err)
+		slog.Warn("autocomplete failed", "error", err, "query", query)
 		return &searchv1.SearchAutocompleteResponse{
 			Suggestions: []string{},
 		}, nil
