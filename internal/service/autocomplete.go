@@ -3,11 +3,15 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
+
+// maxAutocompleteQueryLength caps query length for Redis keys and prefix iteration
+const maxAutocompleteQueryLength = 200
 
 // AutocompleteService handles autocomplete search suggestions
 type AutocompleteService struct {
@@ -39,6 +43,9 @@ func (s *AutocompleteService) GetSuggestions(ctx context.Context, query string, 
 	query = strings.TrimSpace(strings.ToLower(query))
 	if len(query) == 0 {
 		return []string{}, nil
+	}
+	if len(query) > maxAutocompleteQueryLength {
+		query = query[:maxAutocompleteQueryLength]
 	}
 
 	// Use Redis sorted sets for autocomplete
@@ -93,34 +100,33 @@ func (s *AutocompleteService) RecordSearch(ctx context.Context, query string) er
 	if len(query) < 2 {
 		return nil // Don't record very short queries
 	}
+	if len(query) > maxAutocompleteQueryLength {
+		query = query[:maxAutocompleteQueryLength]
+	}
 
 	now := time.Now().Unix()
 
+	// Use pipeline to batch Redis calls
+	pipe := s.redis.Pipeline()
+
 	// Record in autocomplete sorted sets for each prefix
-	// This allows fast prefix-based autocomplete
 	for i := 2; i <= len(query); i++ {
 		prefix := query[:i]
 		key := fmt.Sprintf("%s:autocomplete:%s", s.prefix, prefix)
-		
-		// Increment score (score = timestamp for recency, or count for popularity)
-		// Using timestamp ensures recent searches appear first
-		s.redis.ZAdd(ctx, key, redis.Z{
-			Score:  float64(now),
-			Member: query,
-		})
-		
-		// Keep only top 1000 suggestions per prefix to prevent memory bloat
-		s.redis.ZRemRangeByRank(ctx, key, 0, -1001)
-		
-		// Set expiration (30 days)
-		s.redis.Expire(ctx, key, 30*24*time.Hour)
+		pipe.ZAdd(ctx, key, redis.Z{Score: float64(now), Member: query})
+		pipe.ZRemRangeByRank(ctx, key, 0, -1001) // Keep top 1000 by score
+		pipe.Expire(ctx, key, 30*24*time.Hour)
 	}
 
-	// Record in analytics
 	analyticsKey := fmt.Sprintf("%s:analytics:searches", s.prefix)
-	s.redis.ZIncrBy(ctx, analyticsKey, 1, query)
-	s.redis.Expire(ctx, analyticsKey, 90*24*time.Hour) // Keep for 90 days
+	pipe.ZIncrBy(ctx, analyticsKey, 1, query)
+	pipe.Expire(ctx, analyticsKey, 90*24*time.Hour)
 
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		slog.Warn("autocomplete RecordSearch failed", "error", err, "query", query)
+		return err
+	}
 	return nil
 }
 
