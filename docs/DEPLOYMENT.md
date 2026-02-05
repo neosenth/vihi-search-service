@@ -124,10 +124,19 @@ limits:
 
 ## Gateway Integration
 
-The gateway has been updated to include the search service:
-- Environment variable: `SERVICE_URL_SEARCH=http://search-service:8005`
+The search service follows the [Gateway Integration Guide](../../docs/GATEWAY_INTEGRATION_GUIDE.md). Ensure the following in the gateway deployment.
 
-The gateway will route search requests to this service.
+### Service discovery
+
+- Set **`SERVICE_URL_SEARCH`** (or any `SERVICE_URL_*` that points to the search service URL) so the gateway can discover and route to search. Example:
+  - `SERVICE_URL_SEARCH=http://search-service:8005` (Kubernetes)
+  - `SERVICE_URL_SEARCH=http://localhost:8005` (local)
+
+Without this, the gateway will not proxy requests to the search service.
+
+### Search is private (auth required)
+
+Search and SearchAutocomplete are **protected** in the search service: they require a valid user (gateway sets `X-User-ID` and `X-Authenticated` after JWT validation). Do **not** add these procedures to the gateway’s public endpoints. Unauthenticated requests will receive 401 from the gateway.
 
 ## Building the Docker Image
 

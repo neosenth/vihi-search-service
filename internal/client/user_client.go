@@ -11,6 +11,8 @@ import (
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	userv1 "git.xsenth.com/neosenth/vihi-gen-go/user/v1"
 	"git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
+
+	"vihi-search-service/internal/middleware"
 )
 
 // UserClient handles communication with the User Service
@@ -52,7 +54,9 @@ func NewUserClient(cfg UserClientConfig) *UserClient {
 	}
 }
 
-// SearchUsers searches for users by query
+// SearchUsers searches for users by query.
+// Forwards gateway auth headers (X-User-ID, X-Authenticated) to user-service when the
+// caller is authenticated, so user-service can enforce auth and apply block filtering.
 func (c *UserClient) SearchUsers(ctx context.Context, query string, limit, offset int) ([]*UserSearchResult, int64, error) {
 	req := connect.NewRequest(&userv1.SearchUsersRequest{
 		Query: query,
@@ -61,6 +65,12 @@ func (c *UserClient) SearchUsers(ctx context.Context, query string, limit, offse
 			PageSize: int32(limit),
 		},
 	})
+
+	// Forward gateway auth headers so user-service accepts the call (it treats SearchUsers as protected)
+	if userID := middleware.GetUserIDFromContext(ctx); userID != "" {
+		req.Header().Set(middleware.HeaderUserID, userID)
+		req.Header().Set(middleware.HeaderAuthenticated, "true")
+	}
 
 	resp, err := c.client.SearchUsers(ctx, req)
 	if err != nil {

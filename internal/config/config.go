@@ -52,12 +52,14 @@ type CacheConfig struct {
 }
 
 type ServiceConfig struct {
-	DefaultPageSize int
-	MaxPageSize     int
-	MaxQueryLength  int
-	DefaultLimit      int
-	ServiceName     string           // Name of this service
-	InternalEndpoints map[string]bool  // Service-to-service only RPCs
+	DefaultPageSize    int
+	MaxPageSize        int
+	MaxQueryLength     int
+	DefaultLimit       int
+	ServiceName        string            // Name of this service
+	PublicEndpoints    map[string]bool    // No auth required
+	InternalEndpoints  map[string]bool   // Service-to-service only RPCs
+	AdminEndpoints     map[string][]string // Role-based access (procedure -> required roles)
 }
 
 type Config struct {
@@ -124,12 +126,14 @@ func Load() *Config {
 			Enabled:    getEnvAsBool("CACHE_ENABLED", true),
 		},
 		Service: ServiceConfig{
-			DefaultPageSize: getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
-			MaxPageSize:     getEnvAsInt("MAX_PAGE_SIZE", 100),
-			MaxQueryLength:  getEnvAsInt("MAX_QUERY_LENGTH", 100),
-			DefaultLimit:    getEnvAsInt("DEFAULT_LIMIT", 20),
-			ServiceName:     getEnv("SERVICE_NAME", "search-service"),
+			DefaultPageSize:   getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
+			MaxPageSize:       getEnvAsInt("MAX_PAGE_SIZE", 100),
+			MaxQueryLength:    getEnvAsInt("MAX_QUERY_LENGTH", 100),
+			DefaultLimit:      getEnvAsInt("DEFAULT_LIMIT", 20),
+			ServiceName:      getEnv("SERVICE_NAME", "search-service"),
+			PublicEndpoints:   map[string]bool{}, // Search and SearchAutocomplete are protected (auth required)
 			InternalEndpoints: make(map[string]bool),
+			AdminEndpoints:    map[string][]string{},
 		},
 	}
 

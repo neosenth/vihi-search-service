@@ -169,22 +169,28 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	// Ready check endpoint
+	// Ready check endpoint - verify dependencies (Redis when cache enabled)
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
-		// Check service clients
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-
-		// Simple readiness check - could ping user/video services
+		if cfg.Cache.Enabled && redisClient != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := redisClient.Ping(ctx).Err(); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				w.Write([]byte("Redis not ready"))
+				return
+			}
+		}
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("Ready"))
-		_ = ctx
 	})
 
 	// Create HTTP server with h2c for HTTP/2 without TLS
 	server := &http.Server{
-		Addr:    cfg.GetServerAddr(),
-		Handler: h2c.NewHandler(mux, &http2.Server{}),
+		Addr:         cfg.GetServerAddr(),
+		Handler:      h2c.NewHandler(mux, &http2.Server{}),
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	// Start server in goroutine

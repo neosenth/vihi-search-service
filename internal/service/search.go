@@ -10,6 +10,7 @@ import (
 	"vihi-search-service/internal/cache"
 	"vihi-search-service/internal/client"
 	"vihi-search-service/internal/config"
+	"vihi-search-service/internal/middleware"
 	"vihi-search-service/pkg/errutil"
 
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
@@ -162,10 +163,9 @@ func (s *SearchService) Search(
 	allResults := s.aggregator.AggregateAndRank(query, userResults, videoResults, hashtagResults)
 
 	// Apply personalization if user is authenticated
-	// Get user ID from context if available
+	// Get user ID from context (set by auth middleware; use middleware helper for correct key)
 	if s.personalizer != nil {
-		// Try to get user ID from context (set by auth middleware)
-		if userIDStr, ok := ctx.Value("user_id").(string); ok && userIDStr != "" {
+		if userIDStr := middleware.GetUserIDFromContext(ctx); userIDStr != "" {
 			allResults = s.personalizer.PersonalizeResults(ctx, userIDStr, allResults, query)
 		}
 	}

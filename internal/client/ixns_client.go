@@ -11,6 +11,8 @@ import (
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	ixnsv1 "git.xsenth.com/neosenth/vihi-gen-go/ixns/v1"
 	"git.xsenth.com/neosenth/vihi-gen-go/ixns/v1/ixnsv1connect"
+
+	"vihi-search-service/internal/middleware"
 )
 
 // IxnsClient handles communication with the Interactions Service
@@ -92,7 +94,8 @@ func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string
 	return profile, nil
 }
 
-// GetUserLikes retrieves video IDs that the user has liked
+// GetUserLikes retrieves video IDs that the user has liked.
+// Forwards gateway auth headers when caller is authenticated so ixns-service accepts the request.
 func (c *IxnsClient) GetUserLikes(ctx context.Context, userID string, limit int) ([]string, error) {
 	req := connect.NewRequest(&ixnsv1.GetUserLikesRequest{
 		UserId: userID,
@@ -101,6 +104,11 @@ func (c *IxnsClient) GetUserLikes(ctx context.Context, userID string, limit int)
 			PageSize: int32(limit),
 		},
 	})
+
+	if uid := middleware.GetUserIDFromContext(ctx); uid != "" {
+		req.Header().Set(middleware.HeaderUserID, uid)
+		req.Header().Set(middleware.HeaderAuthenticated, "true")
+	}
 
 	resp, err := c.client.GetUserLikes(ctx, req)
 	if err != nil {
@@ -115,8 +123,8 @@ func (c *IxnsClient) GetUserLikes(ctx context.Context, userID string, limit int)
 	return videoIDs, nil
 }
 
-// GetUserBookmarks retrieves video IDs that the user has bookmarked
-// Note: This requires authentication - user_id should be in context from auth middleware
+// GetUserBookmarks retrieves video IDs that the user has bookmarked.
+// Ixns-service resolves user from context only; we must forward gateway auth headers.
 func (c *IxnsClient) GetUserBookmarks(ctx context.Context, userID string, limit int) ([]string, error) {
 	req := connect.NewRequest(&ixnsv1.GetUserBookmarksRequest{
 		Pagination: &commonv1.PaginationRequest{
@@ -125,9 +133,11 @@ func (c *IxnsClient) GetUserBookmarks(ctx context.Context, userID string, limit 
 		},
 	})
 
-	// Note: GetUserBookmarks uses authenticated user from context
-	// If search service doesn't have auth context, this will fail
-	// We'll handle the error gracefully in personalization
+	if uid := middleware.GetUserIDFromContext(ctx); uid != "" {
+		req.Header().Set(middleware.HeaderUserID, uid)
+		req.Header().Set(middleware.HeaderAuthenticated, "true")
+	}
+
 	resp, err := c.client.GetUserBookmarks(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user bookmarks: %w", err)
