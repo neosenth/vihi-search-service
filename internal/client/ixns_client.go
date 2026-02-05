@@ -17,9 +17,10 @@ import (
 
 // IxnsClient handles communication with the Interactions Service
 type IxnsClient struct {
-	client      ixnsv1connect.InteractionsServiceClient
-	config      IxnsClientConfig
-	serviceName string // Name of this service for service-to-service calls
+	client         ixnsv1connect.InteractionsServiceClient
+	internalClient ixnsv1connect.InternalInteractionsServiceClient
+	config         IxnsClientConfig
+	serviceName    string // Name of this service for service-to-service calls
 }
 
 // IxnsClientConfig holds configuration for the ixns client
@@ -54,11 +55,17 @@ func NewIxnsClient(cfg IxnsClientConfig) *IxnsClient {
 		cfg.BaseURL,
 		connect.WithGRPC(),
 	)
+	internalClient := ixnsv1connect.NewInternalInteractionsServiceClient(
+		httpClient,
+		cfg.BaseURL,
+		connect.WithGRPC(),
+	)
 
 	return &IxnsClient{
-		client:      client,
-		config:      cfg,
-		serviceName: cfg.ServiceName,
+		client:         client,
+		internalClient: internalClient,
+		config:         cfg,
+		serviceName:    cfg.ServiceName,
 	}
 }
 
@@ -71,7 +78,7 @@ func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string
 	// Add service header for internal endpoint access
 	req.Header().Set("X-Service-Name", c.serviceName)
 
-	resp, err := c.client.GetUserEngagementProfile(ctx, req)
+	resp, err := c.internalClient.GetUserEngagementProfile(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user engagement profile: %w", err)
 	}
@@ -161,10 +168,11 @@ func (c *IxnsClient) BatchGetVideoInteractionStates(ctx context.Context, userID 
 		VideoIds: videoIDs,
 	})
 
-	// Add service header for internal endpoint access
+	// Add service header and target user for internal endpoint (ixns internal handler requires X-Target-User-ID)
 	req.Header().Set("X-Service-Name", c.serviceName)
+	req.Header().Set("X-Target-User-ID", userID)
 
-	resp, err := c.client.BatchGetVideoInteractionStates(ctx, req)
+	resp, err := c.internalClient.BatchGetVideoInteractionStates(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get video interaction states: %w", err)
 	}
