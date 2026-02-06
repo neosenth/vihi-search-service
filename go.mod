@@ -5,7 +5,7 @@ go 1.25.1
 require (
 	connectrpc.com/connect v1.19.1
 	connectrpc.com/grpcreflect v1.2.0
-	git.xsenth.com/neosenth/vihi-gen-go v0.0.47
+	git.xsenth.com/neosenth/vihi-gen-go v0.0.48
 	github.com/google/uuid v1.5.0
 	github.com/joho/godotenv v1.5.1
 	github.com/redis/go-redis/v9 v9.3.0
