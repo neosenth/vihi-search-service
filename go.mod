@@ -2,6 +2,8 @@ module vihi-search-service
 
 go 1.25.1
 
+replace git.xsenth.com/neosenth/vihi-gen-go => ../vihi-proto-registry/gen/go
+
 require (
 	connectrpc.com/connect v1.19.1
 	connectrpc.com/grpcreflect v1.2.0

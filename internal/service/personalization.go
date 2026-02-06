@@ -12,15 +12,15 @@ import (
 // Personalizer handles personalized ranking of search results
 type Personalizer struct {
 	userClient *client.UserClient
-	ixnsClient *client.IxnsClient
+	interactionClient *client.InteractionClient
 	preferencesCache map[string]*UserPreferences // Simple in-memory cache
 }
 
 // NewPersonalizer creates a new personalizer
-func NewPersonalizer(userClient *client.UserClient, ixnsClient *client.IxnsClient) *Personalizer {
+func NewPersonalizer(userClient *client.UserClient, interactionClient *client.InteractionClient) *Personalizer {
 	return &Personalizer{
-		userClient: userClient,
-		ixnsClient: ixnsClient,
+		userClient:       userClient,
+		interactionClient: interactionClient,
 		preferencesCache: make(map[string]*UserPreferences),
 	}
 }
@@ -271,15 +271,15 @@ func (p *Personalizer) boostHashtagResultBasic(hashtag *searchv1.HashtagResult) 
 	return boost
 }
 
-// GetUserPreferences retrieves user preferences for personalization from ixns-service
+// GetUserPreferences retrieves user preferences for personalization from interaction-service
 func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*UserPreferences, error) {
 	// Check cache first (simple in-memory cache - in production, use Redis)
 	if cached, ok := p.preferencesCache[userID]; ok {
 		return cached, nil
 	}
 
-	// If no ixns client, return empty preferences
-	if p.ixnsClient == nil {
+	// If no interaction client, return empty preferences
+	if p.interactionClient == nil {
 		return &UserPreferences{}, nil
 	}
 
@@ -292,7 +292,7 @@ func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*
 	}
 
 	// Get engagement profile (preferred hashtags, sounds, creators)
-	profile, err := p.ixnsClient.GetUserEngagementProfile(ctx, userID)
+	profile, err := p.interactionClient.GetUserEngagementProfile(ctx, userID)
 	if err == nil {
 		prefs.PreferredHashtags = profile.PreferredHashtags
 		prefs.LikedHashtags = profile.PreferredHashtags // Same as preferred hashtags
@@ -310,14 +310,14 @@ func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*
 	}
 
 	// Get liked videos (for similarity matching)
-	likedVideos, err := p.ixnsClient.GetUserLikes(ctx, userID, 100)
+	likedVideos, err := p.interactionClient.GetUserLikes(ctx, userID, 100)
 	if err == nil {
 		prefs.LikedVideoIDs = likedVideos
 	}
 
 	// Get bookmarked videos (for similarity matching)
 	// Note: This requires authentication context - may fail if not authenticated
-	bookmarks, err := p.ixnsClient.GetUserBookmarks(ctx, userID, 100)
+	bookmarks, err := p.interactionClient.GetUserBookmarks(ctx, userID, 100)
 	if err == nil {
 		prefs.BookmarkedVideoIDs = bookmarks
 	}

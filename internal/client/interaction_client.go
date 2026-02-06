@@ -9,24 +9,24 @@ import (
 	"connectrpc.com/connect"
 
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
-	ixnsv1 "git.xsenth.com/neosenth/vihi-gen-go/ixns/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/ixns/v1/ixnsv1connect"
+	interactionv1 "git.xsenth.com/neosenth/vihi-gen-go/interaction/v1"
+	"git.xsenth.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
 
 	"vihi-search-service/internal/middleware"
 )
 
-// IxnsClient handles communication with the Interactions Service
-type IxnsClient struct {
-	client         ixnsv1connect.InteractionsServiceClient
-	internalClient ixnsv1connect.InternalInteractionsServiceClient
-	config         IxnsClientConfig
+// InteractionClient handles communication with the Interaction Service
+type InteractionClient struct {
+	client         interactionv1connect.InteractionServiceClient
+	internalClient interactionv1connect.InternalInteractionServiceClient
+	config         InteractionClientConfig
 	serviceName    string // Name of this service for service-to-service calls
 }
 
-// IxnsClientConfig holds configuration for the ixns client
-type IxnsClientConfig struct {
-	BaseURL    string
-	Timeout    time.Duration
+// InteractionClientConfig holds configuration for the interaction client
+type InteractionClientConfig struct {
+	BaseURL     string
+	Timeout     time.Duration
 	ServiceName string // Name of this service
 }
 
@@ -44,24 +44,24 @@ type ContentPreference struct {
 	AffinityScore float64
 }
 
-// NewIxnsClient creates a new Interactions Service client
-func NewIxnsClient(cfg IxnsClientConfig) *IxnsClient {
+// NewInteractionClient creates a new Interaction Service client
+func NewInteractionClient(cfg InteractionClientConfig) *InteractionClient {
 	httpClient := &http.Client{
 		Timeout: cfg.Timeout,
 	}
 
-	client := ixnsv1connect.NewInteractionsServiceClient(
+	client := interactionv1connect.NewInteractionServiceClient(
 		httpClient,
 		cfg.BaseURL,
 		connect.WithGRPC(),
 	)
-	internalClient := ixnsv1connect.NewInternalInteractionsServiceClient(
+	internalClient := interactionv1connect.NewInternalInteractionServiceClient(
 		httpClient,
 		cfg.BaseURL,
 		connect.WithGRPC(),
 	)
 
-	return &IxnsClient{
+	return &InteractionClient{
 		client:         client,
 		internalClient: internalClient,
 		config:         cfg,
@@ -70,8 +70,8 @@ func NewIxnsClient(cfg IxnsClientConfig) *IxnsClient {
 }
 
 // GetUserEngagementProfile retrieves user engagement profile for personalization (internal endpoint)
-func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string) (*UserEngagementProfile, error) {
-	req := connect.NewRequest(&ixnsv1.GetUserEngagementProfileRequest{
+func (c *InteractionClient) GetUserEngagementProfile(ctx context.Context, userID string) (*UserEngagementProfile, error) {
+	req := connect.NewRequest(&interactionv1.GetUserEngagementProfileRequest{
 		UserId: userID,
 	})
 
@@ -92,9 +92,9 @@ func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string
 	}
 
 	profile := &UserEngagementProfile{
-		PreferredHashtags:  resp.Msg.PreferredHashtags,
-		PreferredSounds:   resp.Msg.PreferredSounds,
-		PreferredCreators: resp.Msg.PreferredCreators,
+		PreferredHashtags:   resp.Msg.PreferredHashtags,
+		PreferredSounds:     resp.Msg.PreferredSounds,
+		PreferredCreators:   resp.Msg.PreferredCreators,
 		ContentPreferences: contentPrefs,
 	}
 
@@ -102,9 +102,9 @@ func (c *IxnsClient) GetUserEngagementProfile(ctx context.Context, userID string
 }
 
 // GetUserLikes retrieves video IDs that the user has liked.
-// Forwards gateway auth headers when caller is authenticated so ixns-service accepts the request.
-func (c *IxnsClient) GetUserLikes(ctx context.Context, userID string, limit int) ([]string, error) {
-	req := connect.NewRequest(&ixnsv1.GetUserLikesRequest{
+// Forwards gateway auth headers when caller is authenticated so interaction-service accepts the request.
+func (c *InteractionClient) GetUserLikes(ctx context.Context, userID string, limit int) ([]string, error) {
+	req := connect.NewRequest(&interactionv1.GetUserLikesRequest{
 		UserId: userID,
 		Pagination: &commonv1.PaginationRequest{
 			Page:     1,
@@ -131,9 +131,9 @@ func (c *IxnsClient) GetUserLikes(ctx context.Context, userID string, limit int)
 }
 
 // GetUserBookmarks retrieves video IDs that the user has bookmarked.
-// Ixns-service resolves user from context only; we must forward gateway auth headers.
-func (c *IxnsClient) GetUserBookmarks(ctx context.Context, userID string, limit int) ([]string, error) {
-	req := connect.NewRequest(&ixnsv1.GetUserBookmarksRequest{
+// Interaction-service resolves user from context only; we must forward gateway auth headers.
+func (c *InteractionClient) GetUserBookmarks(ctx context.Context, userID string, limit int) ([]string, error) {
+	req := connect.NewRequest(&interactionv1.GetUserBookmarksRequest{
 		Pagination: &commonv1.PaginationRequest{
 			Page:     1,
 			PageSize: int32(limit),
@@ -159,16 +159,16 @@ func (c *IxnsClient) GetUserBookmarks(ctx context.Context, userID string, limit 
 }
 
 // BatchGetVideoInteractionStates retrieves interaction states for multiple videos (internal endpoint)
-func (c *IxnsClient) BatchGetVideoInteractionStates(ctx context.Context, userID string, videoIDs []string) (map[string]*VideoInteractionState, error) {
+func (c *InteractionClient) BatchGetVideoInteractionStates(ctx context.Context, userID string, videoIDs []string) (map[string]*VideoInteractionState, error) {
 	if len(videoIDs) == 0 {
 		return make(map[string]*VideoInteractionState), nil
 	}
 
-	req := connect.NewRequest(&ixnsv1.BatchGetVideoInteractionStatesRequest{
+	req := connect.NewRequest(&interactionv1.BatchGetVideoInteractionStatesRequest{
 		VideoIds: videoIDs,
 	})
 
-	// Add service header and target user for internal endpoint (ixns internal handler requires X-Target-User-ID)
+	// Add service header and target user for internal endpoint (interaction internal handler requires X-Target-User-ID)
 	req.Header().Set("X-Service-Name", c.serviceName)
 	req.Header().Set("X-Target-User-ID", userID)
 
@@ -190,6 +190,6 @@ func (c *IxnsClient) BatchGetVideoInteractionStates(ctx context.Context, userID 
 
 // VideoInteractionState represents interaction state for a video
 type VideoInteractionState struct {
-	IsLiked     bool
+	IsLiked      bool
 	IsBookmarked bool
 }

@@ -93,13 +93,13 @@ func main() {
 	})
 	logger.Info("Initialized Video Service client", "url", cfg.VideoService.URL)
 
-	// Initialize ixns service client for personalization
-	ixnsClient := client.NewIxnsClient(client.IxnsClientConfig{
-		BaseURL:    cfg.IxnsService.URL,
-		Timeout:    cfg.IxnsService.Timeout,
+	// Initialize interaction service client for personalization
+	interactionClient := client.NewInteractionClient(client.InteractionClientConfig{
+		BaseURL:    cfg.InteractionService.URL,
+		Timeout:    cfg.InteractionService.Timeout,
 		ServiceName: cfg.Service.ServiceName,
 	})
-	logger.Info("Initialized Interactions Service client", "url", cfg.IxnsService.URL)
+	logger.Info("Initialized Interaction Service client", "url", cfg.InteractionService.URL)
 
 	// Initialize cache
 	var searchCache *cache.RedisCache
@@ -122,8 +122,8 @@ func main() {
 	fuzzyMatcher := service.NewFuzzyMatcher()
 	logger.Info("Initialized fuzzy matcher")
 
-	// Initialize personalizer with ixns client for enhanced personalization
-	personalizer := service.NewPersonalizer(userClient, ixnsClient)
+	// Initialize personalizer with interaction client for enhanced personalization
+	personalizer := service.NewPersonalizer(userClient, interactionClient)
 	logger.Info("Initialized personalizer")
 
 	// Initialize search service

@@ -39,7 +39,7 @@ type VideoServiceConfig struct {
 	Timeout time.Duration
 }
 
-type IxnsServiceConfig struct {
+type InteractionServiceConfig struct {
 	URL     string
 	Timeout time.Duration
 }
@@ -67,7 +67,7 @@ type Config struct {
 	Redis         RedisConfig
 	UserService   UserServiceConfig
 	VideoService  VideoServiceConfig
-	IxnsService   IxnsServiceConfig
+	InteractionService InteractionServiceConfig
 	Cache         CacheConfig
 	Service       ServiceConfig
 }
@@ -115,9 +115,9 @@ func Load() *Config {
 			URL:     getEnv("VIDEO_SERVICE_URL", "http://localhost:8002"),
 			Timeout: getEnvAsDuration("VIDEO_SERVICE_TIMEOUT", 5*time.Second),
 		},
-		IxnsService: IxnsServiceConfig{
-			URL:     getEnv("IXNS_SERVICE_URL", "http://localhost:8003"),
-			Timeout: getEnvAsDuration("IXNS_SERVICE_TIMEOUT", 5*time.Second),
+		InteractionService: InteractionServiceConfig{
+			URL:     getEnv("INTERACTION_SERVICE_URL", "http://localhost:8003"),
+			Timeout: getEnvAsDuration("INTERACTION_SERVICE_TIMEOUT", 5*time.Second),
 		},
 		Cache: CacheConfig{
 			UserTTL:    getEnvAsDuration("CACHE_USER_TTL", 5*time.Minute),
