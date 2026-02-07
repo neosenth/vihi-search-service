@@ -60,6 +60,9 @@ type ServiceConfig struct {
 	PublicEndpoints    map[string]bool    // No auth required
 	InternalEndpoints  map[string]bool   // Service-to-service only RPCs
 	AdminEndpoints     map[string][]string // Role-based access (procedure -> required roles)
+	RateLimitEnabled   bool   // Rate limit Search and SearchAutocomplete
+	RateLimitRPM       int    // Requests per minute per user/IP (default 60)
+	RateLimitBurst     int    // Burst size (default 20)
 }
 
 type Config struct {
@@ -130,10 +133,13 @@ func Load() *Config {
 			MaxPageSize:       getEnvAsInt("MAX_PAGE_SIZE", 100),
 			MaxQueryLength:    getEnvAsInt("MAX_QUERY_LENGTH", 100),
 			DefaultLimit:      getEnvAsInt("DEFAULT_LIMIT", 20),
-			ServiceName:      getEnv("SERVICE_NAME", "search-service"),
+			ServiceName:       getEnv("SERVICE_NAME", "search-service"),
 			PublicEndpoints:   map[string]bool{}, // Search and SearchAutocomplete are protected (auth required)
 			InternalEndpoints: make(map[string]bool),
 			AdminEndpoints:    map[string][]string{},
+			RateLimitEnabled:  getEnvAsBool("RATE_LIMIT_ENABLED", true),
+			RateLimitRPM:      getEnvAsInt("RATE_LIMIT_RPM", 60),
+			RateLimitBurst:    getEnvAsInt("RATE_LIMIT_BURST", 20),
 		},
 	}
 

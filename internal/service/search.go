@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"vihi-search-service/internal/aggregator"
 	"vihi-search-service/internal/cache"
@@ -74,10 +75,12 @@ func (s *SearchService) Search(
 		query = s.fuzzyMatcher.CorrectQuery(query)
 	}
 
-	// Record search for autocomplete and analytics (async, don't block)
+	// Record search for autocomplete and analytics (async, don't block; short timeout to avoid lingering goroutines)
 	if s.autocomplete != nil {
 		go func() {
-			_ = s.autocomplete.RecordSearch(context.Background(), query)
+			recordCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = s.autocomplete.RecordSearch(recordCtx, query)
 		}()
 	}
 
@@ -87,8 +90,8 @@ func (s *SearchService) Search(
 	searchVideos := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_VIDEOS)
 	searchHashtags := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_HASHTAGS)
 
-	// Check cache if enabled
-	if s.config.Cache.Enabled && s.cache != nil {
+	// Check cache if enabled; skip cache for authenticated users so personalization is always applied
+	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" {
 		if cached, err := s.cache.GetSearchResults(ctx, query, types); err == nil && cached != nil {
 			return cached, nil
 		}
@@ -220,8 +223,8 @@ func (s *SearchService) Search(
 		},
 	}
 
-	// Cache results if enabled (do not cache empty results to avoid masking upstream failures)
-	if s.config.Cache.Enabled && s.cache != nil && totalResults > 0 {
+	// Cache results if enabled (do not cache for authenticated users; do not cache empty results)
+	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" && totalResults > 0 {
 		// Determine TTL based on result type
 		ttl := s.config.Cache.UserTTL
 		if searchVideos {

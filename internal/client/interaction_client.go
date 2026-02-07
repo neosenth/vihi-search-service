@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
@@ -44,11 +43,10 @@ type ContentPreference struct {
 	AffinityScore float64
 }
 
-// NewInteractionClient creates a new Interaction Service client
+// NewInteractionClient creates a new Interaction Service client.
+// Uses HTTP/2 (h2c) for consistency with user and video clients and gRPC/Connect.
 func NewInteractionClient(cfg InteractionClientConfig) *InteractionClient {
-	httpClient := &http.Client{
-		Timeout: cfg.Timeout,
-	}
+	httpClient := newHTTP2Client(cfg.Timeout)
 
 	client := interactionv1connect.NewInteractionServiceClient(
 		httpClient,

@@ -108,8 +108,8 @@ func main() {
 		logger.Info("Initialized search cache")
 	}
 
-	// Initialize aggregator
-	resultAggregator := aggregator.NewResultAggregator()
+	// Initialize aggregator with fuzzy similarity for typo-tolerant user ranking
+	resultAggregator := aggregator.NewResultAggregator(service.CalculateSimilarity)
 
 	// Initialize autocomplete service
 	var autocompleteService *service.AutocompleteService
@@ -141,9 +141,10 @@ func main() {
 	// Initialize handler
 	searchHandler := handler.NewSearchHandler(searchService)
 
-	// Create interceptors
+	// Create interceptors: auth first (injects user/ip), then rate limit (uses user/ip for key)
 	interceptors := connect.WithInterceptors(
 		middleware.NewAuthInterceptor(cfg),
+		middleware.NewRateLimitInterceptor(cfg),
 	)
 
 	// Create HTTP mux
@@ -169,8 +170,32 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	// Ready check endpoint - verify dependencies (Redis when cache enabled)
+	// Ready check endpoint - verify dependencies (user-service, video-service, Redis when cache enabled)
+	readyHTTPClient := &http.Client{Timeout: 2 * time.Second}
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
+		// Check user-service
+		if resp, err := readyHTTPClient.Get(cfg.UserService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte("User service not ready"))
+			return
+		} else {
+			resp.Body.Close()
+		}
+		// Check video-service
+		if resp, err := readyHTTPClient.Get(cfg.VideoService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte("Video service not ready"))
+			return
+		} else {
+			resp.Body.Close()
+		}
+		// Check Redis when cache enabled
 		if cfg.Cache.Enabled && redisClient != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

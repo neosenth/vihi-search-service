@@ -7,7 +7,7 @@
 
 ## 1. Executive Summary
 
-The audit found **one critical bug** (personalization never runs due to context key mismatch), **two auth/header gaps** (ixns GetUserLikes/GetUserBookmarks not forwarding gateway auth headers), and several **improvement items** (cache vs personalization, transport, rate limiting, readiness). The user-service SearchUsers auth forwarding fix is already in place.
+The audit found **one critical bug** (personalization never runs due to context key mismatch), **two auth/header gaps** (Interaction service GetUserLikes/GetUserBookmarks not forwarding gateway auth headers), and several **improvement items** (cache vs personalization, transport, rate limiting, readiness). The user-service SearchUsers auth forwarding fix is already in place.
 
 ---
 
@@ -32,18 +32,18 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 ---
 
-### 2.2 Ixns client: GetUserLikes / GetUserBookmarks missing auth headers
+### 2.2 Interaction client: GetUserLikes / GetUserBookmarks missing auth headers
 
-**Location:** `internal/client/ixns_client.go`
+**Location:** `internal/client/interaction_client.go`
 
 **Issue:** 
-- **GetUserLikes** and **GetUserBookmarks** are **not** internal endpoints in ixns-service; they require gateway auth (X-User-ID, X-Authenticated). The search service calls them without setting these headers, so ixns will reject or fail to resolve the user (GetUserBookmarks gets user **only** from context via headers).
-- GetUserLikes passes `user_id` in the request body; ixns handler accepts body or context. Without headers, ixns auth middleware does not set user in context; the handler then uses body user_id — but the middleware may still require X-User-ID for non-internal endpoints, so the call can fail with unauthenticated.
+- **GetUserLikes** and **GetUserBookmarks** are **not** internal endpoints in interaction-service; they require gateway auth (X-User-ID, X-Authenticated). The search service calls them without setting these headers, so interaction-service will reject or fail to resolve the user (GetUserBookmarks gets user **only** from context via headers).
+- GetUserLikes passes `user_id` in the request body; interaction handler accepts body or context. Without headers, interaction auth middleware does not set user in context; the handler then uses body user_id — but the middleware may still require X-User-ID for non-internal endpoints, so the call can fail with unauthenticated.
 - GetUserBookmarks does **not** take user_id in the body; the handler gets user **only** from `getUserIDFromContext(ctx)`. So without forwarded headers, GetUserBookmarks **always** fails for search-service callers.
 
-**Fix:** In ixns_client, when calling GetUserLikes and GetUserBookmarks, forward gateway auth headers from context (same pattern as user_client.SearchUsers): read user ID from context (e.g. via middleware.GetUserIDFromContext) and set `X-User-ID` and `X-Authenticated: true` on the outgoing request.
+**Fix:** In interaction_client, when calling GetUserLikes and GetUserBookmarks, forward gateway auth headers from context (same pattern as user_client.SearchUsers): read user ID from context (e.g. via middleware.GetUserIDFromContext) and set `X-User-ID` and `X-Authenticated: true` on the outgoing request.
 
-**Note:** GetUserEngagementProfile and BatchGetVideoInteractionStates use **internal** endpoint semantics (X-Service-Name). They are correctly configured. BatchGetVideoInteractionStates in ixns expects user from context; when called with only X-Service-Name, context has no user — that is an ixns API design consideration; search currently does not call BatchGetVideoInteractionStates in the personalization path.
+**Note:** GetUserEngagementProfile and BatchGetVideoInteractionStates use **internal** endpoint semantics (X-Service-Name). They are correctly configured. BatchGetVideoInteractionStates in interaction-service expects user from context; when called with only X-Service-Name, context has no user — that is an interaction-service API design consideration; search currently does not call BatchGetVideoInteractionStates in the personalization path.
 
 ---
 
@@ -64,13 +64,13 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 ---
 
-### 3.2 Ixns client uses plain HTTP client (no HTTP/2)
+### 3.2 Interaction client uses plain HTTP client (no HTTP/2)
 
-**Location:** `internal/client/ixns_client.go` — `NewIxnsClient`
+**Location:** `internal/client/interaction_client.go` — `NewInteractionClient`
 
-**Issue:** User and video clients use `newHTTP2Client(cfg.Timeout)` (h2c). Ixns client uses `&http.Client{Timeout: cfg.Timeout}`. Connect/gRPC typically prefers HTTP/2. In environments where the ixns service expects HTTP/2, the ixns client may fail or fall back to HTTP/1.1 in a way that is not desired.
+**Issue:** User and video clients use `newHTTP2Client(cfg.Timeout)` (h2c). Interaction client previously used `&http.Client{Timeout: cfg.Timeout}`. Connect/gRPC typically prefers HTTP/2. In environments where the interaction-service expects HTTP/2, the client may fail or fall back to HTTP/1.1.
 
-**Recommendation:** Use the same transport as user/video clients for consistency: `newHTTP2Client(cfg.Timeout)` (and ensure `internal/client/transport.go` is used by ixns client, or factor a shared transport).
+**Status:** Fixed — Interaction client now uses `newHTTP2Client(cfg.Timeout)` for consistency with user/video clients.
 
 ---
 
@@ -78,9 +78,9 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 **Location:** Service-wide
 
-**Issue:** There is no per-user or per-IP rate limiting on Search or SearchAutocomplete. A single client can issue unlimited requests and stress upstream services (user, video, ixns) and Redis.
+**Issue:** There is no per-user or per-IP rate limiting on Search or SearchAutocomplete. A single client can issue unlimited requests and stress upstream services (user, video, interaction) and Redis.
 
-**Recommendation:** Add rate limiting (e.g. per X-User-ID when present, else per IP or connection) at gateway or in search-service middleware, with configurable limits.
+**Status:** Fixed — `internal/middleware/rate_limit.go` adds a rate limit interceptor for Search and SearchAutocomplete. Key is X-User-ID when present, else X-Client-IP (or X-Forwarded-For). Config: `RATE_LIMIT_ENABLED`, `RATE_LIMIT_RPM` (default 60), `RATE_LIMIT_BURST` (default 20).
 
 ---
 
@@ -90,7 +90,7 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 **Issue:** The ready handler always returns 200 with "Ready" and does not actually check user-service, video-service, or Redis. A pod could be marked ready while dependencies are unreachable.
 
-**Recommendation:** Optionally add lightweight dependency checks (e.g. ping or short timeout call to one upstream) and return 503 if critical dependencies are down, so orchestrators do not send traffic to an instance that cannot serve requests.
+**Status:** Fixed — `/ready` now GETs user-service and video-service `/health` (2s timeout each), and pings Redis when cache is enabled. Returns 503 if any check fails.
 
 ---
 
@@ -102,7 +102,7 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 **Issue:** SearchVideos and SearchHashtags do not set any headers. Currently video-service allows these RPCs without auth (optional user in context). If video-service later requires auth for these procedures, search would see the same class of failure as with user-service SearchUsers before the fix.
 
-**Recommendation:** Consider forwarding X-User-ID (and X-Authenticated) when present in context, for consistency and future compatibility, unless video-service explicitly documents that these endpoints must remain unauthenticated.
+**Status:** Fixed — SearchVideos and SearchHashtags now forward X-User-ID and X-Authenticated when the caller is authenticated (GetUserIDFromContext(ctx) != "").
 
 ---
 
@@ -131,9 +131,9 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 | # | Category        | Issue                                      | Severity  | Fix location / action                    |
 |---|-----------------|--------------------------------------------|-----------|------------------------------------------|
 | 1 | Auth / context  | Personalization never runs (context key)   | Critical  | `service/search.go` use middleware helper |
-| 2 | Auth / headers  | Ixns GetUserLikes/GetUserBookmarks no auth | High      | `client/ixns_client.go` forward headers   |
+| 2 | Auth / headers  | Interaction GetUserLikes/GetUserBookmarks no auth | High      | `client/interaction_client.go` forward headers   |
 | 3 | Cache           | Cache key has no user; no personalization on hit | Medium | Cache policy or skip cache when auth’d   |
-| 4 | Transport       | Ixns client not using HTTP/2               | Medium    | `client/ixns_client.go` use h2c client  |
+| 4 | Transport       | Interaction client not using HTTP/2               | Medium    | Fixed: `client/interaction_client.go` uses h2c  |
 | 5 | Resilience      | No rate limiting                           | Medium    | Middleware or gateway                    |
 | 6 | Resilience      | Ready does not check dependencies          | Low       | `main.go` ready handler                  |
 | 7 | Consistency     | Video client could forward auth             | Low       | `client/video_client.go` (optional)      |
@@ -145,8 +145,8 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 ## 6. Recommended Fix Order
 
 1. **Immediate:** Fix personalization context key in `search.go` (use `middleware.GetUserIDFromContext(ctx)`).
-2. **Immediate:** Forward auth headers in ixns_client for GetUserLikes and GetUserBookmarks when user is in context.
-3. **Short term:** Align ixns client transport with user/video (HTTP/2).
+2. **Immediate:** Forward auth headers in interaction_client for GetUserLikes and GetUserBookmarks when user is in context.
+3. **Short term:** Align Interaction client transport with user/video (HTTP/2) — done.
 4. **Short term:** Decide cache vs personalization policy and document or implement (e.g. skip cache when authenticated).
 5. **Backlog:** Rate limiting, readiness checks, optional video auth forwarding, RecordSearch context.
 
@@ -156,4 +156,4 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 - User-service auth: `vihi-user-service/internal/middleware/auth_interceptor.go` (X-User-ID, X-Authenticated, InternalEndpoints).
 - Video-service user client: `vihi-video-service/internal/client/user_client.go` (X-Service-Name for internal GetUser).
-- Ixns internal endpoints: `vihi-ixns-service/internal/config/config.go` (GetUserEngagementProfile, BatchGetVideoInteractionStates internal; GetUserLikes, GetUserBookmarks require auth).
+- Interaction internal endpoints: `vihi-interaction-service/internal/config/config.go` (GetUserEngagementProfile, BatchGetVideoInteractionStates internal; GetUserLikes, GetUserBookmarks require auth).

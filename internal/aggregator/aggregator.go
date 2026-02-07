@@ -11,12 +11,19 @@ import (
 	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
 )
 
-// ResultAggregator aggregates and ranks search results from multiple sources
-type ResultAggregator struct{}
+// SimilarityFunc returns a similarity score in [0, 1] between two strings (e.g. for fuzzy/typo matching).
+// If nil, no fuzzy boost is applied in user relevance.
+type SimilarityFunc func(a, b string) float64
 
-// NewResultAggregator creates a new result aggregator
-func NewResultAggregator() *ResultAggregator {
-	return &ResultAggregator{}
+// ResultAggregator aggregates and ranks search results from multiple sources
+type ResultAggregator struct {
+	similarityFunc SimilarityFunc
+}
+
+// NewResultAggregator creates a new result aggregator. Pass a non-nil similarityFunc (e.g. service.CalculateSimilarity)
+// to boost user results by string similarity for typo-tolerant ranking.
+func NewResultAggregator(similarityFunc SimilarityFunc) *ResultAggregator {
+	return &ResultAggregator{similarityFunc: similarityFunc}
 }
 
 // AggregateAndRank combines results from all sources and ranks them by relevance
@@ -95,7 +102,8 @@ func (a *ResultAggregator) AggregateAndRank(
 	return results
 }
 
-// calculateUserRelevance calculates relevance score for a user result
+// calculateUserRelevance calculates relevance score for a user result.
+// When a.similarityFunc is set, adds a fuzzy boost so typo matches (e.g. "jhon" vs "john") rank higher.
 func (a *ResultAggregator) calculateUserRelevance(user *client.UserSearchResult, queryLower string) float64 {
 	score := 0.0
 	usernameLower := strings.ToLower(user.Username)
@@ -140,6 +148,22 @@ func (a *ResultAggregator) calculateUserRelevance(user *client.UserSearchResult,
 		if strings.Contains(bioLower, queryLower) {
 			score += 10.0
 		}
+	}
+
+	// Fuzzy similarity boost (typo-tolerant): when similarityFunc is set, boost by max similarity across username/first/last
+	if a.similarityFunc != nil {
+		sim := a.similarityFunc(queryLower, usernameLower)
+		if user.FirstName != nil {
+			if s := a.similarityFunc(queryLower, strings.ToLower(*user.FirstName)); s > sim {
+				sim = s
+			}
+		}
+		if user.LastName != nil {
+			if s := a.similarityFunc(queryLower, strings.ToLower(*user.LastName)); s > sim {
+				sim = s
+			}
+		}
+		score += sim * 30.0
 	}
 
 	// Add follower count boost (logarithmic to prevent dominance)

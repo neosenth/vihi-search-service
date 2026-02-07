@@ -11,6 +11,8 @@ import (
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	videov1 "git.xsenth.com/neosenth/vihi-gen-go/video/v1"
 	"git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
+
+	"vihi-search-service/internal/middleware"
 )
 
 // VideoClient handles communication with the Video Service
@@ -61,7 +63,8 @@ func NewVideoClient(cfg VideoClientConfig) *VideoClient {
 	}
 }
 
-// SearchVideos searches for videos by query
+// SearchVideos searches for videos by query.
+// Forwards gateway auth headers when present for future compatibility with video-service.
 func (c *VideoClient) SearchVideos(ctx context.Context, query string, limit, offset int) ([]*VideoSearchResult, int64, error) {
 	req := connect.NewRequest(&videov1.SearchVideosRequest{
 		Query: query,
@@ -70,6 +73,10 @@ func (c *VideoClient) SearchVideos(ctx context.Context, query string, limit, off
 			PageSize: int32(limit),
 		},
 	})
+	if uid := middleware.GetUserIDFromContext(ctx); uid != "" {
+		req.Header().Set(middleware.HeaderUserID, uid)
+		req.Header().Set(middleware.HeaderAuthenticated, "true")
+	}
 
 	resp, err := c.client.SearchVideos(ctx, req)
 	if err != nil {
@@ -132,12 +139,17 @@ func (c *VideoClient) SearchVideos(ctx context.Context, query string, limit, off
 	return results, total, nil
 }
 
-// SearchHashtags searches for hashtags by query
+// SearchHashtags searches for hashtags by query.
+// Forwards gateway auth headers when present for future compatibility with video-service.
 func (c *VideoClient) SearchHashtags(ctx context.Context, query string, limit int) ([]*HashtagSearchResult, error) {
 	req := connect.NewRequest(&videov1.SearchHashtagsRequest{
 		Query: query,
 		Limit: int32(limit),
 	})
+	if uid := middleware.GetUserIDFromContext(ctx); uid != "" {
+		req.Header().Set(middleware.HeaderUserID, uid)
+		req.Header().Set(middleware.HeaderAuthenticated, "true")
+	}
 
 	resp, err := c.client.SearchHashtags(ctx, req)
 	if err != nil {
