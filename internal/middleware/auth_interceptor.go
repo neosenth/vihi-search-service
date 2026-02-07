@@ -156,7 +156,8 @@ func containsRole(roles []string, role string) bool {
 	return false
 }
 
-// GetUserIDFromContext retrieves the user ID from context
+// GetUserIDFromContext retrieves the canonical user identity from context (use for auth and business logic).
+// GetUsernameFromContext is for display only; do not use username as a stable identifier.
 func GetUserIDFromContext(ctx context.Context) string {
 	if userID, ok := ctx.Value(userIDKey).(string); ok {
 		return userID
