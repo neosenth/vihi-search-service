@@ -39,6 +39,11 @@ type VideoServiceConfig struct {
 	Timeout time.Duration
 }
 
+type FeedServiceConfig struct {
+	URL     string
+	Timeout time.Duration
+}
+
 type InteractionServiceConfig struct {
 	URL     string
 	Timeout time.Duration
@@ -66,13 +71,14 @@ type ServiceConfig struct {
 }
 
 type Config struct {
-	Server        ServerConfig
-	Redis         RedisConfig
-	UserService   UserServiceConfig
-	VideoService  VideoServiceConfig
+	Server           ServerConfig
+	Redis            RedisConfig
+	UserService      UserServiceConfig
+	VideoService     VideoServiceConfig
+	FeedService      FeedServiceConfig
 	InteractionService InteractionServiceConfig
-	Cache         CacheConfig
-	Service       ServiceConfig
+	Cache            CacheConfig
+	Service          ServiceConfig
 }
 
 func Load() *Config {
@@ -117,6 +123,10 @@ func Load() *Config {
 		VideoService: VideoServiceConfig{
 			URL:     getEnv("VIDEO_SERVICE_URL", "http://localhost:8002"),
 			Timeout: getEnvAsDuration("VIDEO_SERVICE_TIMEOUT", 5*time.Second),
+		},
+		FeedService: FeedServiceConfig{
+			URL:     getEnv("FEED_SERVICE_URL", "http://localhost:8080"),
+			Timeout: getEnvAsDuration("FEED_SERVICE_TIMEOUT", 10*time.Second),
 		},
 		InteractionService: InteractionServiceConfig{
 			URL:     getEnv("INTERACTION_SERVICE_URL", "http://localhost:8003"),

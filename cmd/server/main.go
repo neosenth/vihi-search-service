@@ -93,6 +93,15 @@ func main() {
 	})
 	logger.Info("Initialized Video Service client", "url", cfg.VideoService.URL)
 
+	var feedClient *client.FeedClient
+	if cfg.FeedService.URL != "" {
+		feedClient = client.NewFeedClient(client.FeedClientConfig{
+			BaseURL: cfg.FeedService.URL,
+			Timeout: cfg.FeedService.Timeout,
+		})
+		logger.Info("Initialized Feed Service client (video/hashtag discovery)", "url", cfg.FeedService.URL)
+	}
+
 	// Initialize interaction service client for personalization
 	interactionClient := client.NewInteractionClient(client.InteractionClientConfig{
 		BaseURL:    cfg.InteractionService.URL,
@@ -130,6 +139,7 @@ func main() {
 	searchService := service.NewSearchService(
 		userClient,
 		videoClient,
+		feedClient,
 		resultAggregator,
 		searchCache,
 		autocompleteService,
@@ -194,6 +204,19 @@ func main() {
 			return
 		} else {
 			resp.Body.Close()
+		}
+		// Check feed-service when used for video/hashtag discovery
+		if cfg.FeedService.URL != "" {
+			if resp, err := readyHTTPClient.Get(cfg.FeedService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+				if resp != nil {
+					resp.Body.Close()
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				w.Write([]byte("Feed service not ready"))
+				return
+			} else {
+				resp.Body.Close()
+			}
 		}
 		// Check Redis when cache enabled
 		if cfg.Cache.Enabled && redisClient != nil {

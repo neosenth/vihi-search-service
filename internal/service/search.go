@@ -18,22 +18,26 @@ import (
 	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
 )
 
-// SearchService handles unified search across users, videos, and hashtags
+// SearchService handles unified search across users, videos, and hashtags.
+// When feedClient is set, video and hashtag results come from FeedService (FeedVideo-shaped).
 type SearchService struct {
-	userClient        *client.UserClient
-	videoClient       *client.VideoClient
-	aggregator        *aggregator.ResultAggregator
-	cache             *cache.RedisCache
-	autocomplete      *AutocompleteService
-	fuzzyMatcher      *FuzzyMatcher
-	personalizer      *Personalizer
-	config            *config.Config
+	userClient   *client.UserClient
+	videoClient  *client.VideoClient
+	feedClient   *client.FeedClient
+	aggregator   *aggregator.ResultAggregator
+	cache        *cache.RedisCache
+	autocomplete *AutocompleteService
+	fuzzyMatcher *FuzzyMatcher
+	personalizer *Personalizer
+	config       *config.Config
 }
 
-// NewSearchService creates a new search service
+// NewSearchService creates a new search service.
+// Pass a non-nil feedClient to use FeedService for video/hashtag (FeedVideo-shaped results).
 func NewSearchService(
 	userClient *client.UserClient,
 	videoClient *client.VideoClient,
+	feedClient *client.FeedClient,
 	aggregator *aggregator.ResultAggregator,
 	cache *cache.RedisCache,
 	autocomplete *AutocompleteService,
@@ -44,6 +48,7 @@ func NewSearchService(
 	return &SearchService{
 		userClient:   userClient,
 		videoClient:  videoClient,
+		feedClient:   feedClient,
 		aggregator:   aggregator,
 		cache:        cache,
 		autocomplete: autocomplete,
@@ -134,7 +139,12 @@ func (s *SearchService) Search(
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			videoResults, _, videoErr = s.videoClient.SearchVideos(ctx, query, limitPerService, 0)
+			if s.feedClient != nil {
+				videoResults, _, videoErr = s.feedClient.SearchVideos(ctx, query, limitPerService, 0)
+			} else {
+				videoResults = []*client.VideoSearchResult{}
+				// Video/hashtag discovery moved to FeedService; set FEED_SERVICE_URL for video/hashtag search
+			}
 		}()
 	}
 
@@ -142,7 +152,12 @@ func (s *SearchService) Search(
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			hashtagResults, hashtagErr = s.videoClient.SearchHashtags(ctx, query, limitPerService)
+			if s.feedClient != nil {
+				hashtagResults, hashtagErr = s.feedClient.SearchHashtags(ctx, query, limitPerService)
+			} else {
+				hashtagResults = []*client.HashtagSearchResult{}
+				// Hashtag discovery moved to FeedService; set FEED_SERVICE_URL for hashtag search
+			}
 		}()
 	}
 

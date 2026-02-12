@@ -64,15 +64,17 @@ func (a *ResultAggregator) AggregateAndRank(
 			RelevanceScore: score,
 			Entity: &searchv1.SearchResult_Video{
 				Video: &searchv1.VideoResult{
-					Id:              video.ID.String(),
-					UserId:          video.UserID.String(),
-					Description:     getStringValue(video.Description),
-					ThumbnailUrl:    getStringValue(video.ThumbnailURL),
-					ViewCount:       video.ViewCount,
-					LikeCount:       video.LikeCount,
+					Id:               video.ID.String(),
+					UserId:           video.UserID.String(),
+					Description:      getStringValue(video.Description),
+					ThumbnailUrl:     getStringValue(video.ThumbnailURL),
+					ViewCount:        video.ViewCount,
+					LikeCount:        video.LikeCount,
 					CreatorUsername: video.CreatorUsername,
 					CreatorAvatarUrl: getStringValue(video.CreatorAvatarURL),
-					PublishedAt:     getUnixTime(video.PublishedAt),
+					PublishedAt:      getUnixTime(video.PublishedAt),
+					// After regenerating vihi-gen-go from search.proto with comment_count, share_count, bookmark_count, is_liked, is_bookmarked, set:
+					// CommentCount: video.CommentCount, ShareCount: video.ShareCount, BookmarkCount: video.BookmarkCount, IsLiked: video.IsLiked, IsBookmarked: video.IsBookmarked
 				},
 			},
 		})
