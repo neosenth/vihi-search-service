@@ -21,15 +21,16 @@ type VideoClientConfig struct {
 	Timeout time.Duration
 }
 
-// VideoSearchResult represents a video search result (FeedVideo-shaped when from feed client)
+// VideoSearchResult represents a video search result (FeedVideo-shaped when from feed client).
+// Uses Caption (aligned with video/feed schema); ThumbnailURL and other playback fields from flattened FeedVideo.
 type VideoSearchResult struct {
 	ID               uuid.UUID
 	UserID           uuid.UUID
-	Description      *string
+	Caption          *string // Video caption (user-facing text; was description)
 	ThumbnailURL     *string
 	ViewCount        int64
 	LikeCount        int64
-	CommentCount    int64
+	CommentCount     int64
 	ShareCount       int64
 	BookmarkCount    int64
 	IsLiked          bool

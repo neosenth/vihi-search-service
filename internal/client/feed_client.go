@@ -111,6 +111,7 @@ func (c *FeedClient) SearchHashtags(ctx context.Context, query string, limit int
 	return results, nil
 }
 
+// feedVideoToSearchResult maps flattened FeedVideo (v0.0.60 schema: optional hls_url, thumbnail_url, caption, etc.) to VideoSearchResult.
 func feedVideoToSearchResult(v *feedv1.FeedVideo) (*VideoSearchResult, error) {
 	if v == nil || v.VideoId == "" {
 		return nil, fmt.Errorf("empty feed video")
@@ -133,9 +134,18 @@ func feedVideoToSearchResult(v *feedv1.FeedVideo) (*VideoSearchResult, error) {
 		t := time.Unix(v.PublishedAt, 0)
 		publishedAt = &t
 	}
+	var caption, thumbURL *string
+	if v.Caption != nil && *v.Caption != "" {
+		caption = v.Caption
+	}
+	if v.ThumbnailUrl != nil && *v.ThumbnailUrl != "" {
+		thumbURL = v.ThumbnailUrl
+	}
 	return &VideoSearchResult{
 		ID:               videoID,
 		UserID:           creatorID,
+		Caption:          caption,
+		ThumbnailURL:     thumbURL,
 		ViewCount:        v.ViewCount,
 		LikeCount:        v.LikeCount,
 		CommentCount:     v.CommentCount,

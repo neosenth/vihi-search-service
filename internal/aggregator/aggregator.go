@@ -66,7 +66,7 @@ func (a *ResultAggregator) AggregateAndRank(
 				Video: &searchv1.VideoResult{
 					Id:               video.ID.String(),
 					UserId:           video.UserID.String(),
-					Description:      getStringValue(video.Description),
+					Description:      getStringValue(video.Caption), // Caption from feed/video schema
 					ThumbnailUrl:     getStringValue(video.ThumbnailURL),
 					ViewCount:        video.ViewCount,
 					LikeCount:        video.LikeCount,
@@ -180,9 +180,9 @@ func (a *ResultAggregator) calculateUserRelevance(user *client.UserSearchResult,
 func (a *ResultAggregator) calculateVideoRelevance(video *client.VideoSearchResult, queryLower string) float64 {
 	score := 0.0
 
-	// Check description
-	if video.Description != nil {
-		descLower := strings.ToLower(*video.Description)
+	// Check caption (video/feed schema)
+	if video.Caption != nil {
+		descLower := strings.ToLower(*video.Caption)
 		if strings.Contains(descLower, queryLower) {
 			// Count occurrences for better ranking
 			occurrences := strings.Count(descLower, queryLower)
