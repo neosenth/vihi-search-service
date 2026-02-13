@@ -70,7 +70,7 @@ func (a *ResultAggregator) AggregateAndRank(
 					ThumbnailUrl:     getStringValue(video.ThumbnailURL),
 					ViewCount:        video.ViewCount,
 					LikeCount:        video.LikeCount,
-					CreatorUsername: video.CreatorUsername,
+					CreatorUsername:  video.CreatorUsername,
 					CreatorAvatarUrl: getStringValue(video.CreatorAvatarURL),
 					PublishedAt:      getUnixTime(video.PublishedAt),
 					// After regenerating vihi-gen-go from search.proto with comment_count, share_count, bookmark_count, is_liked, is_bookmarked, set:

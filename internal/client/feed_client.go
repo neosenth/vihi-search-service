@@ -20,8 +20,8 @@ const feedServiceName = "search-service"
 
 // FeedClient calls feed.v1.FeedService for video and hashtag discovery (returns FeedVideo-shaped data).
 type FeedClient struct {
-	client  feedv1connect.FeedServiceClient
-	config  FeedClientConfig
+	client feedv1connect.FeedServiceClient
+	config FeedClientConfig
 }
 
 // FeedClientConfig holds configuration for the feed client.
