@@ -66,7 +66,7 @@ func (a *ResultAggregator) AggregateAndRank(
 				Video: &searchv1.VideoResult{
 					Id:               video.ID.String(),
 					UserId:           video.UserID.String(),
-					Description:      getStringValue(video.Caption), // Caption from feed/video schema
+					Caption:          getStringValue(video.Caption),
 					ThumbnailUrl:     getStringValue(video.ThumbnailURL),
 					ViewCount:        video.ViewCount,
 					LikeCount:        video.LikeCount,
