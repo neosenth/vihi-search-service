@@ -31,10 +31,10 @@ type InteractionClientConfig struct {
 
 // UserEngagementProfile represents user engagement data for personalization
 type UserEngagementProfile struct {
-	PreferredHashtags   []string
-	PreferredSounds     []string
-	PreferredCreators   []string
-	ContentPreferences  []ContentPreference
+	PreferredHashtags  []string
+	PreferredSounds    []string
+	PreferredCreators  []string
+	ContentPreferences []ContentPreference
 }
 
 // ContentPreference represents a content category preference
@@ -90,9 +90,9 @@ func (c *InteractionClient) GetUserEngagementProfile(ctx context.Context, userID
 	}
 
 	profile := &UserEngagementProfile{
-		PreferredHashtags:   resp.Msg.PreferredHashtags,
-		PreferredSounds:     resp.Msg.PreferredSounds,
-		PreferredCreators:   resp.Msg.PreferredCreators,
+		PreferredHashtags:  resp.Msg.PreferredHashtags,
+		PreferredSounds:    resp.Msg.PreferredSounds,
+		PreferredCreators:  resp.Msg.PreferredCreators,
 		ContentPreferences: contentPrefs,
 	}
 

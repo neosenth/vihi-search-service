@@ -229,11 +229,11 @@ func (s *SearchService) Search(
 			TotalResults:  totalResults,
 		},
 		Pagination: &commonv1.PaginationResponse{
-			Page:       int32(page),
-			PageSize:   int32(pageSize),
-			TotalItems: totalResults,
-			TotalPages: int32((totalResults + int64(pageSize) - 1) / int64(pageSize)),
-			HasNext:    end < len(allResults),
+			Page:        int32(page),
+			PageSize:    int32(pageSize),
+			TotalItems:  totalResults,
+			TotalPages:  int32((totalResults + int64(pageSize) - 1) / int64(pageSize)),
+			HasNext:     end < len(allResults),
 			HasPrevious: page > 1,
 		},
 	}

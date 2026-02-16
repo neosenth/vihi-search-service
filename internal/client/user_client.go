@@ -29,12 +29,12 @@ type UserClientConfig struct {
 
 // UserSearchResult represents a user search result
 type UserSearchResult struct {
-	ID           uuid.UUID
-	Username     string
-	AvatarURL    *string
-	Bio          *string
-	FirstName    *string
-	LastName     *string
+	ID            uuid.UUID
+	Username      string
+	AvatarURL     *string
+	Bio           *string
+	FirstName     *string
+	LastName      *string
 	FollowerCount int64 // This would need to come from a follow service or be added to user service
 }
 
@@ -106,11 +106,11 @@ func (c *UserClient) SearchUsers(ctx context.Context, query string, limit, offse
 
 		results = append(results, &UserSearchResult{
 			ID:            userID,
-			Username:     user.Username,
-			AvatarURL:    avatarURL,
-			Bio:          bio,
-			FirstName:    firstName,
-			LastName:     lastName,
+			Username:      user.Username,
+			AvatarURL:     avatarURL,
+			Bio:           bio,
+			FirstName:     firstName,
+			LastName:      lastName,
 			FollowerCount: user.FollowerCount,
 		})
 	}

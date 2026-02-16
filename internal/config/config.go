@@ -12,9 +12,9 @@ import (
 )
 
 type ServerConfig struct {
-	Port            string
-	Host            string
-	ShutdownTimeout time.Duration
+	Port             string
+	Host             string
+	ShutdownTimeout  time.Duration
 	EnableReflection bool
 }
 
@@ -50,35 +50,35 @@ type InteractionServiceConfig struct {
 }
 
 type CacheConfig struct {
-	UserTTL     time.Duration
-	VideoTTL    time.Duration
-	HashtagTTL  time.Duration
-	Enabled     bool
+	UserTTL    time.Duration
+	VideoTTL   time.Duration
+	HashtagTTL time.Duration
+	Enabled    bool
 }
 
 type ServiceConfig struct {
-	DefaultPageSize    int
-	MaxPageSize        int
-	MaxQueryLength     int
-	DefaultLimit       int
-	ServiceName        string            // Name of this service
-	PublicEndpoints    map[string]bool    // No auth required
-	InternalEndpoints  map[string]bool   // Service-to-service only RPCs
-	AdminEndpoints     map[string][]string // Role-based access (procedure -> required roles)
-	RateLimitEnabled   bool   // Rate limit Search and SearchAutocomplete
-	RateLimitRPM       int    // Requests per minute per user/IP (default 60)
-	RateLimitBurst     int    // Burst size (default 20)
+	DefaultPageSize   int
+	MaxPageSize       int
+	MaxQueryLength    int
+	DefaultLimit      int
+	ServiceName       string              // Name of this service
+	PublicEndpoints   map[string]bool     // No auth required
+	InternalEndpoints map[string]bool     // Service-to-service only RPCs
+	AdminEndpoints    map[string][]string // Role-based access (procedure -> required roles)
+	RateLimitEnabled  bool                // Rate limit Search and SearchAutocomplete
+	RateLimitRPM      int                 // Requests per minute per user/IP (default 60)
+	RateLimitBurst    int                 // Burst size (default 20)
 }
 
 type Config struct {
-	Server           ServerConfig
-	Redis            RedisConfig
-	UserService      UserServiceConfig
-	VideoService     VideoServiceConfig
-	FeedService      FeedServiceConfig
+	Server             ServerConfig
+	Redis              RedisConfig
+	UserService        UserServiceConfig
+	VideoService       VideoServiceConfig
+	FeedService        FeedServiceConfig
 	InteractionService InteractionServiceConfig
-	Cache            CacheConfig
-	Service          ServiceConfig
+	Cache              CacheConfig
+	Service            ServiceConfig
 }
 
 func Load() *Config {
@@ -101,9 +101,9 @@ func Load() *Config {
 
 	cfg := &Config{
 		Server: ServerConfig{
-			Port:            getEnv("PORT", "8005"),
-			Host:            getEnv("HOST", "0.0.0.0"),
-			ShutdownTimeout: getEnvAsDuration("SHUTDOWN_TIMEOUT", 10*time.Second),
+			Port:             getEnv("PORT", "8005"),
+			Host:             getEnv("HOST", "0.0.0.0"),
+			ShutdownTimeout:  getEnvAsDuration("SHUTDOWN_TIMEOUT", 10*time.Second),
 			EnableReflection: getEnvAsBool("ENABLE_REFLECTION", true),
 		},
 		Redis: RedisConfig{

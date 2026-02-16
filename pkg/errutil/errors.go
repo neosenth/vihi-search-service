@@ -8,14 +8,14 @@ import (
 
 // Common error definitions
 var (
-	ErrSearchQueryEmpty     = errors.New("search query cannot be empty")
-	ErrSearchQueryTooLong   = errors.New("search query too long")
-	ErrInvalidSearchType    = errors.New("invalid search type")
-	ErrServiceUnavailable   = errors.New("service unavailable")
-	ErrUnauthorized         = errors.New("unauthorized")
-	ErrForbidden            = errors.New("forbidden")
-	ErrInvalidInput         = errors.New("invalid input")
-	ErrInternalError        = errors.New("internal server error")
+	ErrSearchQueryEmpty   = errors.New("search query cannot be empty")
+	ErrSearchQueryTooLong = errors.New("search query too long")
+	ErrInvalidSearchType  = errors.New("invalid search type")
+	ErrServiceUnavailable = errors.New("service unavailable")
+	ErrUnauthorized       = errors.New("unauthorized")
+	ErrForbidden          = errors.New("forbidden")
+	ErrInvalidInput       = errors.New("invalid input")
+	ErrInternalError      = errors.New("internal server error")
 )
 
 // ToConnectError converts a domain error to a connect error with appropriate code

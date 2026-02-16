@@ -16,7 +16,7 @@ var ErrRateLimitExceeded = errors.New("rate limit exceeded")
 
 // Procedures that are rate limited (Search and SearchAutocomplete)
 const (
-	ProcedureSearch           = "/search.v1.SearchService/Search"
+	ProcedureSearch             = "/search.v1.SearchService/Search"
 	ProcedureSearchAutocomplete = "/search.v1.SearchService/SearchAutocomplete"
 )
 
@@ -37,10 +37,10 @@ func rateLimitKey(ctx context.Context, req connect.AnyRequest) string {
 
 // limiters holds per-key rate limiters (lazy creation with mutex).
 type limiters struct {
-	mu      sync.Mutex
+	mu       sync.Mutex
 	limiters map[string]*rate.Limiter
 	limit    rate.Limit
-	burst   int
+	burst    int
 }
 
 func (l *limiters) get(key string) *rate.Limiter {
@@ -91,4 +91,3 @@ func NewRateLimitInterceptor(cfg *config.Config) connect.UnaryInterceptorFunc {
 		}
 	}
 }
-

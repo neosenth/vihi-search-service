@@ -104,8 +104,8 @@ func main() {
 
 	// Initialize interaction service client for personalization
 	interactionClient := client.NewInteractionClient(client.InteractionClientConfig{
-		BaseURL:    cfg.InteractionService.URL,
-		Timeout:    cfg.InteractionService.Timeout,
+		BaseURL:     cfg.InteractionService.URL,
+		Timeout:     cfg.InteractionService.Timeout,
 		ServiceName: cfg.Service.ServiceName,
 	})
 	logger.Info("Initialized Interaction Service client", "url", cfg.InteractionService.URL)

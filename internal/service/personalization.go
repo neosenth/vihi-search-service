@@ -11,17 +11,17 @@ import (
 
 // Personalizer handles personalized ranking of search results
 type Personalizer struct {
-	userClient *client.UserClient
+	userClient        *client.UserClient
 	interactionClient *client.InteractionClient
-	preferencesCache map[string]*UserPreferences // Simple in-memory cache
+	preferencesCache  map[string]*UserPreferences // Simple in-memory cache
 }
 
 // NewPersonalizer creates a new personalizer
 func NewPersonalizer(userClient *client.UserClient, interactionClient *client.InteractionClient) *Personalizer {
 	return &Personalizer{
-		userClient:       userClient,
+		userClient:        userClient,
 		interactionClient: interactionClient,
-		preferencesCache: make(map[string]*UserPreferences),
+		preferencesCache:  make(map[string]*UserPreferences),
 	}
 }
 
@@ -330,12 +330,12 @@ func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*
 
 // UserPreferences represents user preferences for personalization
 type UserPreferences struct {
-	FollowedUserIDs     []string // Preferred creators (from engagement profile)
-	LikedHashtags       []string // Hashtags from engagement profile
-	LikedVideoIDs       []string // Video IDs user has liked
-	BookmarkedVideoIDs  []string // Video IDs user has bookmarked
-	PreferredHashtags   []string // Preferred hashtags from engagement profile
-	PreferredCreators   []string // Preferred creators from engagement profile
-	InterestedTopics    []string // Topics/categories from content preferences
-	ContentPreferences  []client.ContentPreference // Full content preferences
+	FollowedUserIDs    []string                   // Preferred creators (from engagement profile)
+	LikedHashtags      []string                   // Hashtags from engagement profile
+	LikedVideoIDs      []string                   // Video IDs user has liked
+	BookmarkedVideoIDs []string                   // Video IDs user has bookmarked
+	PreferredHashtags  []string                   // Preferred hashtags from engagement profile
+	PreferredCreators  []string                   // Preferred creators from engagement profile
+	InterestedTopics   []string                   // Topics/categories from content preferences
+	ContentPreferences []client.ContentPreference // Full content preferences
 }
