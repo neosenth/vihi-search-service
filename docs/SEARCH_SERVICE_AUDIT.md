@@ -43,7 +43,7 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 **Fix:** In interaction_client, when calling GetUserLikes and GetUserBookmarks, forward gateway auth headers from context (same pattern as user_client.SearchUsers): read user ID from context (e.g. via middleware.GetUserIDFromContext) and set `X-User-ID` and `X-Authenticated: true` on the outgoing request.
 
-**Note:** GetUserEngagementProfile and BatchGetVideoInteractionStates use **internal** endpoint semantics (X-Service-Name). They are correctly configured. BatchGetVideoInteractionStates in interaction-service expects user from context; when called with only X-Service-Name, context has no user — that is an interaction-service API design consideration; search currently does not call BatchGetVideoInteractionStates in the personalization path.
+**Note:** GetUserEngagementProfile and BatchGetContentInteractionStates use **internal** endpoint semantics (X-Service-Name). They are correctly configured. BatchGetContentInteractionStates in interaction-service expects user from context; when called with only X-Service-Name, context has no user — that is an interaction-service API design consideration; search currently does not call BatchGetContentInteractionStates in the personalization path.
 
 ---
 
@@ -156,4 +156,4 @@ In Go, `ctx.Value("user_id")` and `ctx.Value(userIDKey)` are **different keys** 
 
 - User-service auth: `vihi-user-service/internal/middleware/auth_interceptor.go` (X-User-ID, X-Authenticated, InternalEndpoints).
 - Video-service user client: `vihi-video-service/internal/client/user_client.go` (X-Service-Name for internal GetUser).
-- Interaction internal endpoints: `vihi-interaction-service/internal/config/config.go` (GetUserEngagementProfile, BatchGetVideoInteractionStates internal; GetUserLikes, GetUserBookmarks require auth).
+- Interaction internal endpoints: `vihi-interaction-service/internal/config/config.go` (GetUserEngagementProfile, BatchGetContentInteractionStates internal; GetUserLikes, GetUserBookmarks require auth).

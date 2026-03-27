@@ -42,13 +42,13 @@ The interactions service provides:
 3. **`GetUserBookmarks`** - All videos bookmarked by user
    - Can boost videos with similar hashtags/creators
 
-4. **`GetVideoInteractionState`** - Check if user:
+4. **`GetContentInteractionState`** - Check if user:
    - Liked a video
    - Bookmarked a video
    - Follows the creator
    - Has commented
 
-5. **`BatchGetVideoInteractionStates`** - Batch check for multiple videos
+5. **`BatchGetContentInteractionStates`** - Batch check for multiple videos
 
 ## Implementation Plan
 
@@ -118,7 +118,7 @@ Create a client to interact with ixns-service:
 - `GetUserEngagementProfile(userID)` - Get preferences
 - `GetUserLikes(userID, limit)` - Get liked videos
 - `GetUserBookmarks(userID, limit)` - Get bookmarked videos
-- `BatchGetVideoInteractionStates(userID, videoIDs)` - Batch check interactions
+- `BatchGetContentInteractionStates(userID, videoIDs)` - Batch check interactions
 
 #### 3.2 Update Personalization Service
 **File**: `vihi-search-service/internal/service/personalization.go`
@@ -258,7 +258,7 @@ Add ixns-service URL:
 
 ## Performance Considerations
 
-1. **Batch Operations**: Use `BatchGetVideoInteractionStates` instead of individual calls
+1. **Batch Operations**: Use `BatchGetContentInteractionStates` instead of individual calls
 2. **Caching**: Cache user preferences for 5-10 minutes
 3. **Async Loading**: Load preferences in parallel with search results
 4. **Fallback**: If ixns-service unavailable, use basic personalization

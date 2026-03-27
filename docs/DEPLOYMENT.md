@@ -42,7 +42,7 @@ This document describes the deployment setup for the vihi-search-service.
 
 #### Service URLs
 - `USER_SERVICE_URL=http://user-service:8001`
-- `VIDEO_SERVICE_URL=http://video-service:8002`
+- `FEED_SERVICE_URL=http://feed-service:8004`
 - `USER_SERVICE_TIMEOUT=5s`
 - `VIDEO_SERVICE_TIMEOUT=5s`
 
@@ -62,7 +62,7 @@ This document describes the deployment setup for the vihi-search-service.
 
 ### External Services
 - **User Service**: Required for user search
-- **Video Service**: Required for video and hashtag search
+- **Feed Service**: Required for content and hashtag search
 - **Redis/Valkey**: Required for caching and autocomplete
 
 ### Secrets

@@ -87,19 +87,13 @@ func main() {
 	})
 	logger.Info("Initialized User Service client", "url", cfg.UserService.URL)
 
-	videoClient := client.NewVideoClient(client.VideoClientConfig{
-		BaseURL: cfg.VideoService.URL,
-		Timeout: cfg.VideoService.Timeout,
-	})
-	logger.Info("Initialized Video Service client", "url", cfg.VideoService.URL)
-
 	var feedClient *client.FeedClient
 	if cfg.FeedService.URL != "" {
 		feedClient = client.NewFeedClient(client.FeedClientConfig{
 			BaseURL: cfg.FeedService.URL,
 			Timeout: cfg.FeedService.Timeout,
 		})
-		logger.Info("Initialized Feed Service client (video/hashtag discovery)", "url", cfg.FeedService.URL)
+		logger.Info("Initialized Feed Service client (content/hashtag discovery)", "url", cfg.FeedService.URL)
 	}
 
 	// Initialize interaction service client for personalization
@@ -138,7 +132,6 @@ func main() {
 	// Initialize search service
 	searchService := service.NewSearchService(
 		userClient,
-		videoClient,
 		feedClient,
 		resultAggregator,
 		searchCache,
@@ -180,7 +173,7 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	// Ready check endpoint - verify dependencies (user-service, video-service, Redis when cache enabled)
+	// Ready check endpoint - verify dependencies (user-service, feed-service, Redis when cache enabled)
 	readyHTTPClient := &http.Client{Timeout: 2 * time.Second}
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
 		// Check user-service
@@ -194,18 +187,7 @@ func main() {
 		} else {
 			resp.Body.Close()
 		}
-		// Check video-service
-		if resp, err := readyHTTPClient.Get(cfg.VideoService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
-			if resp != nil {
-				resp.Body.Close()
-			}
-			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte("Video service not ready"))
-			return
-		} else {
-			resp.Body.Close()
-		}
-		// Check feed-service when used for video/hashtag discovery
+		// Check feed-service when used for content/hashtag discovery
 		if cfg.FeedService.URL != "" {
 			if resp, err := readyHTTPClient.Get(cfg.FeedService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
 				if resp != nil {

@@ -77,7 +77,7 @@ func (c *RedisCache) InvalidateSearchResults(ctx context.Context, query string) 
 	patterns := []string{
 		c.getSearchKey(query, nil),
 		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_USERS}),
-		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_VIDEOS}),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_CONTENT}),
 		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_HASHTAGS}),
 	}
 

@@ -44,7 +44,7 @@ type ContentPreference struct {
 }
 
 // NewInteractionClient creates a new Interaction Service client.
-// Uses HTTP/2 (h2c) for consistency with user and video clients and gRPC/Connect.
+// Uses HTTP/2 (h2c) for consistency with other internal gRPC/Connect clients.
 func NewInteractionClient(cfg InteractionClientConfig) *InteractionClient {
 	httpClient := newHTTP2Client(cfg.Timeout)
 
@@ -99,10 +99,10 @@ func (c *InteractionClient) GetUserEngagementProfile(ctx context.Context, userID
 	return profile, nil
 }
 
-// GetUserLikes retrieves video IDs that the user has liked.
+// GetUserLikedContentIDs retrieves content IDs that the user has liked.
 // Forwards gateway auth headers when caller is authenticated so interaction-service accepts the request.
-func (c *InteractionClient) GetUserLikes(ctx context.Context, userID string, limit int) ([]string, error) {
-	req := connect.NewRequest(&interactionv1.GetUserLikesRequest{
+func (c *InteractionClient) GetUserLikedContentIDs(ctx context.Context, userID string, limit int) ([]string, error) {
+	req := connect.NewRequest(&interactionv1.GetUserLikedContentRequest{
 		UserId: userID,
 		Pagination: &commonv1.PaginationRequest{
 			Page:     1,
@@ -115,22 +115,22 @@ func (c *InteractionClient) GetUserLikes(ctx context.Context, userID string, lim
 		req.Header().Set(middleware.HeaderAuthenticated, "true")
 	}
 
-	resp, err := c.client.GetUserLikes(ctx, req)
+	resp, err := c.client.GetUserLikedContent(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user likes: %w", err)
 	}
 
-	videoIDs := make([]string, 0, len(resp.Msg.Videos))
-	for _, video := range resp.Msg.Videos {
-		videoIDs = append(videoIDs, video.VideoId)
+	contentIDs := make([]string, 0, len(resp.Msg.Contents))
+	for _, item := range resp.Msg.Contents {
+		contentIDs = append(contentIDs, item.ContentId)
 	}
 
-	return videoIDs, nil
+	return contentIDs, nil
 }
 
-// GetUserBookmarks retrieves video IDs that the user has bookmarked.
+// GetUserBookmarkedContentIDs retrieves content IDs that the user has bookmarked.
 // Interaction-service resolves user from context only; we must forward gateway auth headers.
-func (c *InteractionClient) GetUserBookmarks(ctx context.Context, userID string, limit int) ([]string, error) {
+func (c *InteractionClient) GetUserBookmarkedContentIDs(ctx context.Context, userID string, limit int) ([]string, error) {
 	req := connect.NewRequest(&interactionv1.GetUserBookmarksRequest{
 		Pagination: &commonv1.PaginationRequest{
 			Page:     1,
@@ -148,36 +148,36 @@ func (c *InteractionClient) GetUserBookmarks(ctx context.Context, userID string,
 		return nil, fmt.Errorf("failed to get user bookmarks: %w", err)
 	}
 
-	videoIDs := make([]string, 0, len(resp.Msg.Videos))
-	for _, video := range resp.Msg.Videos {
-		videoIDs = append(videoIDs, video.VideoId)
+	contentIDs := make([]string, 0, len(resp.Msg.Contents))
+	for _, item := range resp.Msg.Contents {
+		contentIDs = append(contentIDs, item.ContentId)
 	}
 
-	return videoIDs, nil
+	return contentIDs, nil
 }
 
-// BatchGetVideoInteractionStates retrieves interaction states for multiple videos (internal endpoint)
-func (c *InteractionClient) BatchGetVideoInteractionStates(ctx context.Context, userID string, videoIDs []string) (map[string]*VideoInteractionState, error) {
-	if len(videoIDs) == 0 {
-		return make(map[string]*VideoInteractionState), nil
+// BatchGetContentInteractionStates retrieves interaction states for multiple content items (internal endpoint).
+func (c *InteractionClient) BatchGetContentInteractionStates(ctx context.Context, userID string, contentIDs []string) (map[string]*ContentInteractionState, error) {
+	if len(contentIDs) == 0 {
+		return make(map[string]*ContentInteractionState), nil
 	}
 
-	req := connect.NewRequest(&interactionv1.BatchGetVideoInteractionStatesRequest{
-		VideoIds: videoIDs,
+	req := connect.NewRequest(&interactionv1.BatchGetContentInteractionStatesRequest{
+		ContentIds: contentIDs,
 	})
 
 	// Add service header and target user for internal endpoint (interaction internal handler requires X-Target-User-ID)
 	req.Header().Set("X-Service-Name", c.serviceName)
 	req.Header().Set("X-Target-User-ID", userID)
 
-	resp, err := c.internalClient.BatchGetVideoInteractionStates(ctx, req)
+	resp, err := c.internalClient.BatchGetContentInteractionStates(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get video interaction states: %w", err)
+		return nil, fmt.Errorf("failed to get content interaction states: %w", err)
 	}
 
-	states := make(map[string]*VideoInteractionState, len(resp.Msg.States))
-	for videoID, state := range resp.Msg.States {
-		states[videoID] = &VideoInteractionState{
+	states := make(map[string]*ContentInteractionState, len(resp.Msg.States))
+	for contentID, state := range resp.Msg.States {
+		states[contentID] = &ContentInteractionState{
 			IsLiked:      state.IsLiked,
 			IsBookmarked: state.IsBookmarked,
 		}
@@ -186,8 +186,8 @@ func (c *InteractionClient) BatchGetVideoInteractionStates(ctx context.Context, 
 	return states, nil
 }
 
-// VideoInteractionState represents interaction state for a video
-type VideoInteractionState struct {
+// ContentInteractionState represents per-user interaction state for a content item.
+type ContentInteractionState struct {
 	IsLiked      bool
 	IsBookmarked bool
 }

@@ -30,7 +30,7 @@ func NewResultAggregator(similarityFunc SimilarityFunc) *ResultAggregator {
 func (a *ResultAggregator) AggregateAndRank(
 	query string,
 	userResults []*client.UserSearchResult,
-	videoResults []*client.VideoSearchResult,
+	contentResults []*client.ContentSearchResult,
 	hashtagResults []*client.HashtagSearchResult,
 ) []*searchv1.SearchResult {
 	queryLower := strings.ToLower(strings.TrimSpace(query))
@@ -56,25 +56,35 @@ func (a *ResultAggregator) AggregateAndRank(
 		})
 	}
 
-	// Add video results
-	for _, video := range videoResults {
-		score := a.calculateVideoRelevance(video, queryLower)
+	// Add content results
+	for _, content := range contentResults {
+		score := a.calculateContentRelevance(content, queryLower)
+		publicID := content.ID.String()
+		if content.ContentID != "" {
+			publicID = content.ContentID
+		}
 		results = append(results, &searchv1.SearchResult{
-			Type:           searchv1.SearchType_SEARCH_TYPE_VIDEOS,
+			Type:           searchv1.SearchType_SEARCH_TYPE_CONTENT,
 			RelevanceScore: score,
-			Entity: &searchv1.SearchResult_Video{
-				Video: &searchv1.VideoResult{
-					Id:               video.ID.String(),
-					UserId:           video.UserID.String(),
-					Caption:          getStringValue(video.Caption),
-					ThumbnailUrl:     getStringValue(video.ThumbnailURL),
-					ViewCount:        video.ViewCount,
-					LikeCount:        video.LikeCount,
-					CreatorUsername:  video.CreatorUsername,
-					CreatorAvatarUrl: getStringValue(video.CreatorAvatarURL),
-					PublishedAt:      getUnixTime(video.PublishedAt),
-					// After regenerating vihi-gen-go from search.proto with comment_count, share_count, bookmark_count, is_liked, is_bookmarked, set:
-					// CommentCount: video.CommentCount, ShareCount: video.ShareCount, BookmarkCount: video.BookmarkCount, IsLiked: video.IsLiked, IsBookmarked: video.IsBookmarked
+			Entity: &searchv1.SearchResult_Content{
+				Content: &searchv1.ContentResult{
+					HeroMediaAssetId: content.ID.String(),
+					ContentId:        publicID,
+					UserId:           content.UserID.String(),
+					Caption:          getStringValue(content.Caption),
+					ThumbnailUrl:     getStringValue(content.ThumbnailURL),
+					ViewCount:        content.ViewCount,
+					LikeCount:        content.LikeCount,
+					CreatorUsername:  content.CreatorUsername,
+					CreatorAvatarUrl: getStringValue(content.CreatorAvatarURL),
+					PublishedAt:      getUnixTime(content.PublishedAt),
+					CommentCount:     content.CommentCount,
+					ShareCount:       content.ShareCount,
+					BookmarkCount:    content.BookmarkCount,
+					IsLiked:          content.IsLiked,
+					IsBookmarked:     content.IsBookmarked,
+					ContentType:      content.ContentType,
+					VisibilityState:  content.VisibilityState,
 				},
 			},
 		})
@@ -176,13 +186,13 @@ func (a *ResultAggregator) calculateUserRelevance(user *client.UserSearchResult,
 	return score
 }
 
-// calculateVideoRelevance calculates relevance score for a video result
-func (a *ResultAggregator) calculateVideoRelevance(video *client.VideoSearchResult, queryLower string) float64 {
+// calculateContentRelevance calculates relevance score for a content result.
+func (a *ResultAggregator) calculateContentRelevance(content *client.ContentSearchResult, queryLower string) float64 {
 	score := 0.0
 
-	// Check caption (video/feed schema)
-	if video.Caption != nil {
-		descLower := strings.ToLower(*video.Caption)
+	// Check caption (content/feed schema)
+	if content.Caption != nil {
+		descLower := strings.ToLower(*content.Caption)
 		if strings.Contains(descLower, queryLower) {
 			// Count occurrences for better ranking
 			occurrences := strings.Count(descLower, queryLower)
@@ -196,28 +206,28 @@ func (a *ResultAggregator) calculateVideoRelevance(video *client.VideoSearchResu
 	}
 
 	// Check creator username
-	creatorLower := strings.ToLower(video.CreatorUsername)
+	creatorLower := strings.ToLower(content.CreatorUsername)
 	if strings.Contains(creatorLower, queryLower) {
 		score += 10.0
 	}
 
 	// Add view count boost (logarithmic)
-	if video.ViewCount > 0 {
-		score += math.Log10(float64(video.ViewCount)+1) * 2
+	if content.ViewCount > 0 {
+		score += math.Log10(float64(content.ViewCount)+1) * 2
 	}
 
 	// Add like count boost (logarithmic)
-	if video.LikeCount > 0 {
-		score += math.Log10(float64(video.LikeCount)+1) * 1.5
+	if content.LikeCount > 0 {
+		score += math.Log10(float64(content.LikeCount)+1) * 1.5
 	}
 
-	// Recency boost (recent videos get slight boost)
-	if video.PublishedAt != nil {
-		daysSincePublished := time.Since(*video.PublishedAt).Hours() / 24
+	// Recency boost (recent content gets slight boost)
+	if content.PublishedAt != nil {
+		daysSincePublished := time.Since(*content.PublishedAt).Hours() / 24
 		if daysSincePublished < 7 {
-			score += 5.0 // Boost for videos less than a week old
+			score += 5.0 // Boost for content items less than a week old
 		} else if daysSincePublished < 30 {
-			score += 2.0 // Small boost for videos less than a month old
+			score += 2.0 // Small boost for content items less than a month old
 		}
 	}
 

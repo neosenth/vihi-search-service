@@ -67,8 +67,8 @@ func (p *Personalizer) calculatePersonalizationBoost(
 	switch result.Type {
 	case searchv1.SearchType_SEARCH_TYPE_USERS:
 		boost = p.boostUserResult(ctx, userID, result)
-	case searchv1.SearchType_SEARCH_TYPE_VIDEOS:
-		boost = p.boostVideoResult(ctx, userID, result)
+	case searchv1.SearchType_SEARCH_TYPE_CONTENT:
+		boost = p.boostContentResult(ctx, userID, result)
 	case searchv1.SearchType_SEARCH_TYPE_HASHTAGS:
 		boost = p.boostHashtagResult(ctx, userID, result)
 	}
@@ -125,16 +125,16 @@ func (p *Personalizer) boostUserResult(
 	return boost
 }
 
-// boostVideoResult applies personalization boost to video results
-func (p *Personalizer) boostVideoResult(
+// boostContentResult applies personalization boost to content results.
+func (p *Personalizer) boostContentResult(
 	ctx context.Context,
 	userID string,
 	result *searchv1.SearchResult,
 ) float64 {
 	boost := 0.0
 
-	video := result.GetVideo()
-	if video == nil {
+	content := result.GetContent()
+	if content == nil {
 		return boost
 	}
 
@@ -142,66 +142,66 @@ func (p *Personalizer) boostVideoResult(
 	prefs, err := p.GetUserPreferences(ctx, userID)
 	if err != nil {
 		// Fallback to basic boosts if preferences unavailable
-		return p.boostVideoResultBasic(video)
+		return p.boostContentResultBasic(content)
 	}
 
 	// Boost if user follows the creator
 	for _, creatorID := range prefs.PreferredCreators {
-		if creatorID == video.UserId {
+		if creatorID == content.UserId {
 			boost += 20.0 // Significant boost for followed creators
 			break
 		}
 	}
 
-	// Boost if user has liked this video
-	for _, likedVideoID := range prefs.LikedVideoIDs {
-		if likedVideoID == video.Id {
-			boost += 25.0 // High boost for liked videos
+	// Boost if user has liked this content item
+	for _, likedContentID := range prefs.LikedContentIDs {
+		if likedContentID == content.ContentId {
+			boost += 25.0 // High boost for liked content
 			break
 		}
 	}
 
-	// Boost if user has bookmarked this video
-	for _, bookmarkedVideoID := range prefs.BookmarkedVideoIDs {
-		if bookmarkedVideoID == video.Id {
-			boost += 15.0 // High boost for bookmarked videos
+	// Boost if user has bookmarked this content item
+	for _, bookmarkedContentID := range prefs.BookmarkedContentIDs {
+		if bookmarkedContentID == content.ContentId {
+			boost += 15.0 // High boost for bookmarked content
 			break
 		}
 	}
 
 	// Boost based on engagement (likes, views)
-	if video.LikeCount > 1000 {
+	if content.LikeCount > 1000 {
 		boost += 3.0
-	} else if video.LikeCount > 100 {
+	} else if content.LikeCount > 100 {
 		boost += 1.5
 	}
 
-	if video.ViewCount > 10000 {
+	if content.ViewCount > 10000 {
 		boost += 2.0
-	} else if video.ViewCount > 1000 {
+	} else if content.ViewCount > 1000 {
 		boost += 1.0
 	}
 
 	return boost
 }
 
-// boostVideoResultBasic provides basic boosts when preferences are unavailable
-func (p *Personalizer) boostVideoResultBasic(video *searchv1.VideoResult) float64 {
+// boostContentResultBasic provides basic boosts when preferences are unavailable.
+func (p *Personalizer) boostContentResultBasic(content *searchv1.ContentResult) float64 {
 	boost := 0.0
 
-	if video.CreatorUsername != "" {
+	if content.CreatorUsername != "" {
 		boost += 2.0
 	}
 
-	if video.LikeCount > 1000 {
+	if content.LikeCount > 1000 {
 		boost += 3.0
-	} else if video.LikeCount > 100 {
+	} else if content.LikeCount > 100 {
 		boost += 1.5
 	}
 
-	if video.ViewCount > 10000 {
+	if content.ViewCount > 10000 {
 		boost += 2.0
-	} else if video.ViewCount > 1000 {
+	} else if content.ViewCount > 1000 {
 		boost += 1.0
 	}
 
@@ -284,11 +284,11 @@ func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*
 	}
 
 	prefs := &UserPreferences{
-		FollowedUserIDs:    []string{},
-		LikedHashtags:      []string{},
-		LikedVideoIDs:      []string{},
-		BookmarkedVideoIDs: []string{},
-		InterestedTopics:   []string{},
+		FollowedUserIDs:      []string{},
+		LikedHashtags:        []string{},
+		LikedContentIDs:      []string{},
+		BookmarkedContentIDs: []string{},
+		InterestedTopics:     []string{},
 	}
 
 	// Get engagement profile (preferred hashtags, sounds, creators)
@@ -309,17 +309,17 @@ func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*
 		}
 	}
 
-	// Get liked videos (for similarity matching)
-	likedVideos, err := p.interactionClient.GetUserLikes(ctx, userID, 100)
+	// Get liked content (for similarity matching)
+	likedContentIDs, err := p.interactionClient.GetUserLikedContentIDs(ctx, userID, 100)
 	if err == nil {
-		prefs.LikedVideoIDs = likedVideos
+		prefs.LikedContentIDs = likedContentIDs
 	}
 
-	// Get bookmarked videos (for similarity matching)
+	// Get bookmarked content (for similarity matching)
 	// Note: This requires authentication context - may fail if not authenticated
-	bookmarks, err := p.interactionClient.GetUserBookmarks(ctx, userID, 100)
+	bookmarks, err := p.interactionClient.GetUserBookmarkedContentIDs(ctx, userID, 100)
 	if err == nil {
-		prefs.BookmarkedVideoIDs = bookmarks
+		prefs.BookmarkedContentIDs = bookmarks
 	}
 
 	// Cache preferences (simple cache - in production, use Redis with TTL)
@@ -330,12 +330,12 @@ func (p *Personalizer) GetUserPreferences(ctx context.Context, userID string) (*
 
 // UserPreferences represents user preferences for personalization
 type UserPreferences struct {
-	FollowedUserIDs    []string                   // Preferred creators (from engagement profile)
-	LikedHashtags      []string                   // Hashtags from engagement profile
-	LikedVideoIDs      []string                   // Video IDs user has liked
-	BookmarkedVideoIDs []string                   // Video IDs user has bookmarked
-	PreferredHashtags  []string                   // Preferred hashtags from engagement profile
-	PreferredCreators  []string                   // Preferred creators from engagement profile
-	InterestedTopics   []string                   // Topics/categories from content preferences
-	ContentPreferences []client.ContentPreference // Full content preferences
+	FollowedUserIDs      []string                   // Preferred creators (from engagement profile)
+	LikedHashtags        []string                   // Hashtags from engagement profile
+	LikedContentIDs      []string                   // Content IDs user has liked
+	BookmarkedContentIDs []string                   // Content IDs user has bookmarked
+	PreferredHashtags    []string                   // Preferred hashtags from engagement profile
+	PreferredCreators    []string                   // Preferred creators from engagement profile
+	InterestedTopics     []string                   // Topics/categories from content preferences
+	ContentPreferences   []client.ContentPreference // Full content preferences
 }

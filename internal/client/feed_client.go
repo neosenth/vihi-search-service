@@ -18,7 +18,7 @@ import (
 const feedServiceNameHeader = "X-Service-Name"
 const feedServiceName = "search-service"
 
-// FeedClient calls feed.v1.FeedService for video and hashtag discovery (returns FeedVideo-shaped data).
+// FeedClient calls feed.v1.FeedService for content and hashtag discovery (returns FeedItem-shaped data).
 type FeedClient struct {
 	client feedv1connect.FeedServiceClient
 	config FeedClientConfig
@@ -40,13 +40,13 @@ func NewFeedClient(cfg FeedClientConfig) *FeedClient {
 	return &FeedClient{client: client, config: cfg}
 }
 
-// SearchVideos calls FeedService.SearchVideos and returns results as VideoSearchResult (FeedVideo-shaped).
-func (c *FeedClient) SearchVideos(ctx context.Context, query string, limit, offset int) ([]*VideoSearchResult, int64, error) {
+// SearchContent calls FeedService.SearchContent and returns results as content search results.
+func (c *FeedClient) SearchContent(ctx context.Context, query string, limit, offset int) ([]*ContentSearchResult, int64, error) {
 	page := 1
 	if limit > 0 {
 		page = offset/limit + 1
 	}
-	req := connect.NewRequest(&feedv1.SearchVideosRequest{
+	req := connect.NewRequest(&feedv1.SearchContentRequest{
 		Query: query,
 		Pagination: &commonv1.PaginationRequest{
 			Page:     int32(page),
@@ -59,18 +59,18 @@ func (c *FeedClient) SearchVideos(ctx context.Context, query string, limit, offs
 		req.Header().Set(middleware.HeaderAuthenticated, "true")
 	}
 
-	resp, err := c.client.SearchVideos(ctx, req)
+	resp, err := c.client.SearchContent(ctx, req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("feed SearchVideos: %w", err)
+		return nil, 0, fmt.Errorf("feed SearchContent: %w", err)
 	}
 
-	results := make([]*VideoSearchResult, 0, len(resp.Msg.Videos))
-	for _, v := range resp.Msg.Videos {
-		vid, err := feedVideoToSearchResult(v)
+	results := make([]*ContentSearchResult, 0, len(resp.Msg.Items))
+	for _, item := range resp.Msg.Items {
+		content, err := feedItemToSearchResult(item)
 		if err != nil {
 			continue
 		}
-		results = append(results, vid)
+		results = append(results, content)
 	}
 
 	total := resp.Msg.TotalCount
@@ -111,12 +111,12 @@ func (c *FeedClient) SearchHashtags(ctx context.Context, query string, limit int
 	return results, nil
 }
 
-// feedVideoToSearchResult maps flattened FeedVideo (v0.0.60 schema: optional hls_url, thumbnail_url, caption, etc.) to VideoSearchResult.
-func feedVideoToSearchResult(v *feedv1.FeedVideo) (*VideoSearchResult, error) {
-	if v == nil || v.VideoId == "" {
-		return nil, fmt.Errorf("empty feed video")
+// feedItemToSearchResult maps flattened FeedItem to ContentSearchResult.
+func feedItemToSearchResult(v *feedv1.FeedItem) (*ContentSearchResult, error) {
+	if v == nil || v.ContentId == "" || v.HeroMediaAssetId == "" {
+		return nil, fmt.Errorf("empty feed item")
 	}
-	videoID, err := uuid.Parse(v.VideoId)
+	heroMediaAssetID, err := uuid.Parse(v.HeroMediaAssetId)
 	if err != nil {
 		return nil, err
 	}
@@ -141,8 +141,9 @@ func feedVideoToSearchResult(v *feedv1.FeedVideo) (*VideoSearchResult, error) {
 	if v.ThumbnailUrl != nil && *v.ThumbnailUrl != "" {
 		thumbURL = v.ThumbnailUrl
 	}
-	return &VideoSearchResult{
-		ID:               videoID,
+	return &ContentSearchResult{
+		ID:               heroMediaAssetID,
+		ContentID:        v.ContentId,
 		UserID:           creatorID,
 		Caption:          caption,
 		ThumbnailURL:     thumbURL,
@@ -156,6 +157,8 @@ func feedVideoToSearchResult(v *feedv1.FeedVideo) (*VideoSearchResult, error) {
 		CreatorUsername:  creatorUsername,
 		CreatorAvatarURL: &creatorAvatarURL,
 		PublishedAt:      publishedAt,
+		ContentType:      v.ContentType,
+		VisibilityState:  v.VisibilityState,
 	}, nil
 }
 

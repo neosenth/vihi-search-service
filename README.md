@@ -24,14 +24,14 @@ Results are aggregated, ranked by relevance, and returned in a unified format.
 ## Architecture
 
 ```
-Client → Gateway → Search Service → [User Service, Video Service]
+Client → Gateway → Search Service → [User Service, Feed Service]
                                     ↓
                               [Aggregates & Ranks Results]
 ```
 
 The Search Service:
 1. Receives search requests
-2. Calls User Service and Video Service in parallel
+2. Calls User Service and Feed Service in parallel
 3. Aggregates results from all sources
 4. Ranks results by relevance
 5. Returns paginated, ranked results
@@ -102,10 +102,10 @@ See `.env.example` for all configuration options.
 ### Key Configuration
 
 - `USER_SERVICE_URL`: URL of the User Service
-- `VIDEO_SERVICE_URL`: URL of the Video Service
+- `FEED_SERVICE_URL`: URL of the Feed Service
 - `CACHE_ENABLED`: Enable/disable Redis caching
 - `CACHE_USER_TTL`: Cache TTL for user results (default: 5m)
-- `CACHE_VIDEO_TTL`: Cache TTL for video results (default: 2m)
+- `CACHE_VIDEO_TTL`: Cache TTL for content results (default: 2m)
 - `CACHE_HASHTAG_TTL`: Cache TTL for hashtag results (default: 10m)
 
 ## Ranking Algorithm
@@ -125,12 +125,12 @@ Results are ranked by relevance score calculated based on:
 - Go 1.21+
 - Redis (for caching)
 - User Service running
-- Video Service running
+- Feed Service running
 
 ### Running Locally
 
 1. Copy `.env.example` to `.env` and configure
-2. Start dependencies (Redis, User Service, Video Service)
+2. Start dependencies (Redis, User Service, Feed Service)
 3. Run the service:
 
 ```bash
@@ -174,7 +174,7 @@ go build -o server cmd/server/main.go
 
 ## Notes
 
-- ✅ Hashtag search is now fully implemented via Video Service RPC
+- ✅ Hashtag search is now fully implemented via Feed Service RPC backed by content projections
 - The service gracefully handles failures from User/Video services
 - Cache is optional - service works without Redis (just slower)
 - Autocomplete and analytics require Redis

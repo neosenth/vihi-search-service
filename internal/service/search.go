@@ -18,11 +18,10 @@ import (
 	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
 )
 
-// SearchService handles unified search across users, videos, and hashtags.
-// When feedClient is set, video and hashtag results come from FeedService (FeedVideo-shaped).
+// SearchService handles unified search across users, content, and hashtags.
+// When feedClient is set, content and hashtag results come from FeedService (FeedItem-shaped).
 type SearchService struct {
 	userClient   *client.UserClient
-	videoClient  *client.VideoClient
 	feedClient   *client.FeedClient
 	aggregator   *aggregator.ResultAggregator
 	cache        *cache.RedisCache
@@ -33,10 +32,9 @@ type SearchService struct {
 }
 
 // NewSearchService creates a new search service.
-// Pass a non-nil feedClient to use FeedService for video/hashtag (FeedVideo-shaped results).
+// Pass a non-nil feedClient to use FeedService for content/hashtag results.
 func NewSearchService(
 	userClient *client.UserClient,
-	videoClient *client.VideoClient,
 	feedClient *client.FeedClient,
 	aggregator *aggregator.ResultAggregator,
 	cache *cache.RedisCache,
@@ -47,7 +45,6 @@ func NewSearchService(
 ) *SearchService {
 	return &SearchService{
 		userClient:   userClient,
-		videoClient:  videoClient,
 		feedClient:   feedClient,
 		aggregator:   aggregator,
 		cache:        cache,
@@ -92,7 +89,7 @@ func (s *SearchService) Search(
 	// Determine what to search
 	types := req.Types
 	searchUsers := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_USERS)
-	searchVideos := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_VIDEOS)
+	searchContent := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_CONTENT)
 	searchHashtags := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_HASHTAGS)
 
 	// Check cache if enabled; skip cache for authenticated users so personalization is always applied
@@ -123,9 +120,9 @@ func (s *SearchService) Search(
 	// Parallel execution
 	var wg sync.WaitGroup
 	var userResults []*client.UserSearchResult
-	var videoResults []*client.VideoSearchResult
+	var contentResults []*client.ContentSearchResult
 	var hashtagResults []*client.HashtagSearchResult
-	var userErr, videoErr, hashtagErr error
+	var userErr, contentErr, hashtagErr error
 
 	if searchUsers {
 		wg.Add(1)
@@ -135,15 +132,15 @@ func (s *SearchService) Search(
 		}()
 	}
 
-	if searchVideos {
+	if searchContent {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			if s.feedClient != nil {
-				videoResults, _, videoErr = s.feedClient.SearchVideos(ctx, query, limitPerService, 0)
+				contentResults, _, contentErr = s.feedClient.SearchContent(ctx, query, limitPerService, 0)
 			} else {
-				videoResults = []*client.VideoSearchResult{}
-				// Video/hashtag discovery moved to FeedService; set FEED_SERVICE_URL for video/hashtag search
+				contentResults = []*client.ContentSearchResult{}
+				// Content/hashtag discovery moved to FeedService; set FEED_SERVICE_URL for content/hashtag search
 			}
 		}()
 	}
@@ -168,9 +165,9 @@ func (s *SearchService) Search(
 		slog.Warn("user search upstream failed", "error", userErr, "query", query)
 		userResults = []*client.UserSearchResult{}
 	}
-	if videoErr != nil {
-		slog.Warn("video search upstream failed", "error", videoErr, "query", query)
-		videoResults = []*client.VideoSearchResult{}
+	if contentErr != nil {
+		slog.Warn("content search upstream failed", "error", contentErr, "query", query)
+		contentResults = []*client.ContentSearchResult{}
 	}
 	if hashtagErr != nil {
 		slog.Warn("hashtag search upstream failed", "error", hashtagErr, "query", query)
@@ -178,7 +175,7 @@ func (s *SearchService) Search(
 	}
 
 	// Aggregate and rank results
-	allResults := s.aggregator.AggregateAndRank(query, userResults, videoResults, hashtagResults)
+	allResults := s.aggregator.AggregateAndRank(query, userResults, contentResults, hashtagResults)
 
 	// Apply personalization if user is authenticated
 	// Get user ID from context (set by auth middleware; use middleware helper for correct key)
@@ -207,13 +204,13 @@ func (s *SearchService) Search(
 	}
 
 	// Count by type
-	var totalUsers, totalVideos, totalHashtags int64
+	var totalUsers, totalContents, totalHashtags int64
 	for _, result := range allResults {
 		switch result.Type {
 		case searchv1.SearchType_SEARCH_TYPE_USERS:
 			totalUsers++
-		case searchv1.SearchType_SEARCH_TYPE_VIDEOS:
-			totalVideos++
+		case searchv1.SearchType_SEARCH_TYPE_CONTENT:
+			totalContents++
 		case searchv1.SearchType_SEARCH_TYPE_HASHTAGS:
 			totalHashtags++
 		}
@@ -224,7 +221,7 @@ func (s *SearchService) Search(
 		Results: paginatedResults,
 		Summary: &searchv1.SearchSummary{
 			TotalUsers:    totalUsers,
-			TotalVideos:   totalVideos,
+			TotalContents: totalContents,
 			TotalHashtags: totalHashtags,
 			TotalResults:  totalResults,
 		},
@@ -242,7 +239,7 @@ func (s *SearchService) Search(
 	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" && totalResults > 0 {
 		// Determine TTL based on result type
 		ttl := s.config.Cache.UserTTL
-		if searchVideos {
+		if searchContent {
 			ttl = s.config.Cache.VideoTTL
 		} else if searchHashtags {
 			ttl = s.config.Cache.HashtagTTL
