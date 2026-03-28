@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -174,44 +177,30 @@ func main() {
 	})
 
 	// Ready check endpoint - verify dependencies (user-service, feed-service, Redis when cache enabled)
-	readyHTTPClient := &http.Client{Timeout: 2 * time.Second}
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
-		// Check user-service
-		if resp, err := readyHTTPClient.Get(cfg.UserService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
-			if resp != nil {
-				resp.Body.Close()
-			}
-			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte("User service not ready"))
-			return
-		} else {
-			resp.Body.Close()
+		checks := []readinessCheck{
+			readyCheck("user-service", func() error {
+				return checkHTTPDependency(r.Context(), cfg.UserService.URL)
+			}),
 		}
-		// Check feed-service when used for content/hashtag discovery
-		if cfg.FeedService.URL != "" {
-			if resp, err := readyHTTPClient.Get(cfg.FeedService.URL + "/health"); err != nil || resp == nil || resp.StatusCode != http.StatusOK {
-				if resp != nil {
-					resp.Body.Close()
-				}
-				w.WriteHeader(http.StatusServiceUnavailable)
-				w.Write([]byte("Feed service not ready"))
-				return
-			} else {
-				resp.Body.Close()
-			}
+		if strings.TrimSpace(cfg.FeedService.URL) != "" {
+			checks = append(checks, readyCheck("feed-service", func() error {
+				return checkHTTPDependency(r.Context(), cfg.FeedService.URL)
+			}))
 		}
-		// Check Redis when cache enabled
+		if strings.TrimSpace(cfg.InteractionService.URL) != "" {
+			checks = append(checks, readyCheck("interaction-service", func() error {
+				return checkHTTPDependency(r.Context(), cfg.InteractionService.URL)
+			}))
+		}
 		if cfg.Cache.Enabled && redisClient != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if err := redisClient.Ping(ctx).Err(); err != nil {
-				w.WriteHeader(http.StatusServiceUnavailable)
-				w.Write([]byte("Redis not ready"))
-				return
-			}
+			checks = append(checks, readyCheck("redis", func() error {
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+				defer cancel()
+				return redisClient.Ping(ctx).Err()
+			}))
 		}
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Ready"))
+		writeReadiness(w, checks)
 	})
 
 	// Create HTTP server with h2c for HTTP/2 without TLS
@@ -247,4 +236,54 @@ func main() {
 	}
 
 	logger.Info("Server stopped")
+}
+
+type readinessCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type readinessResponse struct {
+	Status string           `json:"status"`
+	Checks []readinessCheck `json:"checks"`
+}
+
+func readyCheck(name string, fn func() error) readinessCheck {
+	if err := fn(); err != nil {
+		return readinessCheck{Name: name, Status: "fail", Detail: err.Error()}
+	}
+	return readinessCheck{Name: name, Status: "ok"}
+}
+
+func checkHTTPDependency(ctx context.Context, baseURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/health", nil)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func writeReadiness(w http.ResponseWriter, checks []readinessCheck) {
+	status := http.StatusOK
+	body := readinessResponse{Status: "ok", Checks: checks}
+	for _, check := range checks {
+		if check.Status != "ok" {
+			status = http.StatusServiceUnavailable
+			body.Status = "fail"
+			break
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }
