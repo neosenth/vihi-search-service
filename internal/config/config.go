@@ -115,7 +115,7 @@ func Load() *Config {
 			Timeout: getEnvAsDuration("USER_SERVICE_TIMEOUT", 5*time.Second),
 		},
 		FeedService: FeedServiceConfig{
-			URL:     getEnv("FEED_SERVICE_URL", "http://localhost:8080"),
+			URL:     getEnv("FEED_SERVICE_URL", "http://localhost:8007"),
 			Timeout: getEnvAsDuration("FEED_SERVICE_TIMEOUT", 10*time.Second),
 		},
 		InteractionService: InteractionServiceConfig{
