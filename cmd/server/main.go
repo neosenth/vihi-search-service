@@ -176,23 +176,9 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	// Ready check endpoint - verify dependencies (user-service, feed-service, Redis when cache enabled)
+	// Ready check endpoint - verify only local process dependencies.
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
-		checks := []readinessCheck{
-			readyCheck("user-service", func() error {
-				return checkHTTPDependency(r.Context(), cfg.UserService.URL)
-			}),
-		}
-		if strings.TrimSpace(cfg.FeedService.URL) != "" {
-			checks = append(checks, readyCheck("feed-service", func() error {
-				return checkHTTPDependency(r.Context(), cfg.FeedService.URL)
-			}))
-		}
-		if strings.TrimSpace(cfg.InteractionService.URL) != "" {
-			checks = append(checks, readyCheck("interaction-service", func() error {
-				return checkHTTPDependency(r.Context(), cfg.InteractionService.URL)
-			}))
-		}
+		checks := make([]readinessCheck, 0, 1)
 		if cfg.Cache.Enabled && redisClient != nil {
 			checks = append(checks, readyCheck("redis", func() error {
 				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
