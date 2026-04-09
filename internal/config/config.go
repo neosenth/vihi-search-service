@@ -52,17 +52,22 @@ type CacheConfig struct {
 }
 
 type ServiceConfig struct {
-	DefaultPageSize   int
-	MaxPageSize       int
-	MaxQueryLength    int
-	DefaultLimit      int
-	ServiceName       string              // Name of this service
-	PublicEndpoints   map[string]bool     // No auth required
-	InternalEndpoints map[string]bool     // Service-to-service only RPCs
-	AdminEndpoints    map[string][]string // Role-based access (procedure -> required roles)
-	RateLimitEnabled  bool                // Rate limit Search and SearchAutocomplete
-	RateLimitRPM      int                 // Requests per minute per user/IP (default 60)
-	RateLimitBurst    int                 // Burst size (default 20)
+	DefaultPageSize            int
+	MaxPageSize                int
+	MaxQueryLength             int
+	DefaultLimit               int
+	ServiceName                string              // Name of this service
+	PublicEndpoints            map[string]bool     // No auth required
+	InternalEndpoints          map[string]bool     // Service-to-service only RPCs
+	AdminEndpoints             map[string][]string // Role-based access (procedure -> required roles)
+	RateLimitEnabled           bool                // Rate limit Search and SearchAutocomplete
+	RateLimitFailOpen          bool                // Allow traffic when limiter backend is unavailable
+	TrustProxyHeaders          bool                // Trust gateway-provided proxy headers for rate limiting
+	RateLimitKeyPrefix         string              // Redis key prefix for rate limit buckets
+	SearchRateLimitRPM         int                 // Requests per minute for Search
+	SearchRateLimitBurst       int                 // Burst size for Search
+	AutocompleteRateLimitRPM   int                 // Requests per minute for SearchAutocomplete
+	AutocompleteRateLimitBurst int                 // Burst size for SearchAutocomplete
 }
 
 type Config struct {
@@ -75,7 +80,7 @@ type Config struct {
 	Service            ServiceConfig
 }
 
-func Load() *Config {
+func Load() (*Config, error) {
 	// Load .env file if it exists
 	if err := godotenv.Load(); err != nil {
 		log.Println("No .env file found, relying on environment variables")
@@ -129,21 +134,30 @@ func Load() *Config {
 			Enabled:    getEnvAsBool("CACHE_ENABLED", true),
 		},
 		Service: ServiceConfig{
-			DefaultPageSize:   getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
-			MaxPageSize:       getEnvAsInt("MAX_PAGE_SIZE", 100),
-			MaxQueryLength:    getEnvAsInt("MAX_QUERY_LENGTH", 100),
-			DefaultLimit:      getEnvAsInt("DEFAULT_LIMIT", 20),
-			ServiceName:       getEnv("SERVICE_NAME", "search-service"),
-			PublicEndpoints:   map[string]bool{}, // Search and SearchAutocomplete are protected (auth required)
-			InternalEndpoints: make(map[string]bool),
-			AdminEndpoints:    map[string][]string{},
-			RateLimitEnabled:  getEnvAsBool("RATE_LIMIT_ENABLED", true),
-			RateLimitRPM:      getEnvAsInt("RATE_LIMIT_RPM", 60),
-			RateLimitBurst:    getEnvAsInt("RATE_LIMIT_BURST", 20),
+			DefaultPageSize:            getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
+			MaxPageSize:                getEnvAsInt("MAX_PAGE_SIZE", 100),
+			MaxQueryLength:             getEnvAsInt("MAX_QUERY_LENGTH", 100),
+			DefaultLimit:               getEnvAsInt("DEFAULT_LIMIT", 20),
+			ServiceName:                getEnv("SERVICE_NAME", "search-service"),
+			PublicEndpoints:            map[string]bool{}, // Search and SearchAutocomplete are protected (auth required)
+			InternalEndpoints:          make(map[string]bool),
+			AdminEndpoints:             map[string][]string{},
+			RateLimitEnabled:           getEnvAsBool("RATE_LIMIT_ENABLED", true),
+			RateLimitFailOpen:          getEnvAsBool("RATE_LIMIT_FAIL_OPEN", true),
+			TrustProxyHeaders:          getEnvAsBool("RATE_LIMIT_TRUST_PROXY_HEADERS", true),
+			RateLimitKeyPrefix:         getEnv("RATE_LIMIT_KEY_PREFIX", "search-service:rate-limit"),
+			SearchRateLimitRPM:         getEnvAsInt("SEARCH_RATE_LIMIT_RPM", getEnvAsInt("RATE_LIMIT_RPM", 60)),
+			SearchRateLimitBurst:       getEnvAsInt("SEARCH_RATE_LIMIT_BURST", getEnvAsInt("RATE_LIMIT_BURST", 20)),
+			AutocompleteRateLimitRPM:   getEnvAsInt("AUTOCOMPLETE_RATE_LIMIT_RPM", 120),
+			AutocompleteRateLimitBurst: getEnvAsInt("AUTOCOMPLETE_RATE_LIMIT_BURST", 30),
 		},
 	}
 
-	return cfg
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
 }
 
 func (c *Config) GetServerAddr() string {
@@ -152,6 +166,21 @@ func (c *Config) GetServerAddr() string {
 
 func (c *Config) GetRedisAddr() string {
 	return c.Redis.Addr
+}
+
+func (c *Config) Validate() error {
+	if c.Service.RateLimitEnabled {
+		if strings.TrimSpace(c.Service.RateLimitKeyPrefix) == "" {
+			return fmt.Errorf("RATE_LIMIT_KEY_PREFIX is required when rate limiting is enabled")
+		}
+		if c.Service.SearchRateLimitRPM <= 0 || c.Service.SearchRateLimitBurst <= 0 {
+			return fmt.Errorf("SEARCH_RATE_LIMIT_RPM and SEARCH_RATE_LIMIT_BURST must be > 0")
+		}
+		if c.Service.AutocompleteRateLimitRPM <= 0 || c.Service.AutocompleteRateLimitBurst <= 0 {
+			return fmt.Errorf("AUTOCOMPLETE_RATE_LIMIT_RPM and AUTOCOMPLETE_RATE_LIMIT_BURST must be > 0")
+		}
+	}
+	return nil
 }
 
 func getEnv(key, defaultValue string) string {

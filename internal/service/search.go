@@ -12,6 +12,7 @@ import (
 	"vihi-search-service/internal/client"
 	"vihi-search-service/internal/config"
 	"vihi-search-service/internal/middleware"
+	"vihi-search-service/internal/observability"
 	"vihi-search-service/pkg/errutil"
 
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
@@ -60,12 +61,19 @@ func (s *SearchService) Search(
 	ctx context.Context,
 	req *searchv1.SearchRequest,
 ) (*searchv1.SearchResponse, error) {
+	startedAt := time.Now()
+	outcome := "ok"
+	defer func() {
+		observability.RecordRequest("search", outcome, time.Since(startedAt))
+	}()
 	// Validate query
 	query := req.Query
 	if len(query) == 0 {
+		outcome = "invalid"
 		return nil, errutil.ErrSearchQueryEmpty
 	}
 	if len(query) > s.config.Service.MaxQueryLength {
+		outcome = "invalid"
 		return nil, errutil.ErrSearchQueryTooLong
 	}
 
@@ -137,7 +145,13 @@ func (s *SearchService) Search(
 		go func() {
 			defer wg.Done()
 			if s.feedClient != nil {
+				start := time.Now()
 				contentResults, _, contentErr = s.feedClient.SearchContent(ctx, query, limitPerService, 0)
+				if contentErr != nil {
+					observability.RecordContentDelegation("error", time.Since(start))
+				} else {
+					observability.RecordContentDelegation("success", time.Since(start))
+				}
 			} else {
 				contentResults = []*client.ContentSearchResult{}
 				// Content/hashtag discovery moved to FeedService; set FEED_SERVICE_URL for content/hashtag search
@@ -258,6 +272,11 @@ func (s *SearchService) SearchAutocomplete(
 	ctx context.Context,
 	req *searchv1.SearchAutocompleteRequest,
 ) (*searchv1.SearchAutocompleteResponse, error) {
+	startedAt := time.Now()
+	outcome := "ok"
+	defer func() {
+		observability.RecordRequest("autocomplete", outcome, time.Since(startedAt))
+	}()
 	query := req.Query
 	limit := int(req.Limit)
 	if limit <= 0 {
@@ -268,6 +287,7 @@ func (s *SearchService) SearchAutocomplete(
 	}
 
 	if s.autocomplete == nil {
+		outcome = "degraded"
 		return &searchv1.SearchAutocompleteResponse{
 			Suggestions: []string{},
 		}, nil
@@ -275,6 +295,7 @@ func (s *SearchService) SearchAutocomplete(
 
 	suggestions, err := s.autocomplete.GetSuggestions(ctx, query, limit)
 	if err != nil {
+		outcome = "error"
 		slog.Warn("autocomplete failed", "error", err, "query", query)
 		return &searchv1.SearchAutocompleteResponse{
 			Suggestions: []string{},

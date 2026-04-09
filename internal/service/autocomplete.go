@@ -56,7 +56,8 @@ func (s *AutocompleteService) GetSuggestions(ctx context.Context, query string, 
 	// We use ZREVRANGE to get most popular first
 	suggestions, err := s.redis.ZRevRange(ctx, key, 0, int64(limit-1)).Result()
 	if err != nil {
-		return []string{}, fmt.Errorf("failed to get autocomplete suggestions: %w", err)
+		slog.Warn("autocomplete GetSuggestions degraded", "error", err, "query_prefix", query)
+		return []string{}, nil
 	}
 
 	// If no exact prefix match, try fuzzy matching with common prefixes
@@ -125,7 +126,7 @@ func (s *AutocompleteService) RecordSearch(ctx context.Context, query string) er
 	_, err := pipe.Exec(ctx)
 	if err != nil {
 		slog.Warn("autocomplete RecordSearch failed", "error", err, "query", query)
-		return err
+		return nil
 	}
 	return nil
 }
@@ -146,7 +147,8 @@ func (s *AutocompleteService) GetPopularSearches(ctx context.Context, limit int)
 	analyticsKey := fmt.Sprintf("%s:analytics:searches", s.prefix)
 	suggestions, err := s.redis.ZRevRange(ctx, analyticsKey, 0, int64(limit-1)).Result()
 	if err != nil {
-		return []string{}, fmt.Errorf("failed to get popular searches: %w", err)
+		slog.Warn("autocomplete GetPopularSearches degraded", "error", err)
+		return []string{}, nil
 	}
 
 	return suggestions, nil

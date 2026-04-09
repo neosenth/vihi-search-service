@@ -15,6 +15,7 @@ import (
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -25,6 +26,8 @@ import (
 	"vihi-search-service/internal/config"
 	"vihi-search-service/internal/handler"
 	"vihi-search-service/internal/middleware"
+	"vihi-search-service/internal/observability"
+	"vihi-search-service/internal/ratelimit"
 	"vihi-search-service/internal/service"
 
 	searchv1connect "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
@@ -38,7 +41,10 @@ func main() {
 	slog.SetDefault(logger)
 
 	// Load configuration
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("Failed to load configuration: %v", err)
+	}
 
 	logger.Info("Starting vihi-search-service",
 		"port", cfg.Server.Port,
@@ -47,7 +53,7 @@ func main() {
 
 	// Initialize Redis client for caching
 	var redisClient *redis.Client
-	if cfg.Cache.Enabled {
+	if cfg.Cache.Enabled || cfg.Service.RateLimitEnabled {
 		if cfg.Redis.Mode == "sentinel" {
 			// Sentinel mode
 			failoverOpts := &redis.FailoverOptions{
@@ -76,10 +82,11 @@ func main() {
 
 		// Verify Redis connection
 		if err := redisClient.Ping(context.Background()).Err(); err != nil {
-			logger.Warn("Failed to connect to Redis, continuing without caching", "error", err)
-			redisClient = nil // Disable caching if Redis is unavailable
+			logger.Warn("Failed to connect to Redis, continuing in degraded mode", "error", err)
+			observability.SetSoftDependencyHealthy("redis", false)
 		} else {
 			logger.Info("Connected to Redis")
+			observability.SetSoftDependencyHealthy("redis", true)
 		}
 	}
 
@@ -150,7 +157,7 @@ func main() {
 	// Create interceptors: auth first (injects user/ip), then rate limit (uses user/ip for key)
 	interceptors := connect.WithInterceptors(
 		middleware.NewAuthInterceptor(cfg),
-		middleware.NewRateLimitInterceptor(cfg),
+		middleware.NewRateLimitInterceptor(cfg, ratelimit.NewRedisLimiter(redisClient, cfg.Service.RateLimitKeyPrefix)),
 	)
 
 	// Create HTTP mux
@@ -175,15 +182,25 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})
+	mux.Handle("/metrics", promhttp.Handler())
 
 	// Ready check endpoint - verify only local process dependencies.
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
 		checks := make([]readinessCheck, 0, 1)
-		if cfg.Cache.Enabled && redisClient != nil {
-			checks = append(checks, readyCheck("redis", func() error {
+		if cfg.Cache.Enabled || cfg.Service.RateLimitEnabled {
+			checks = append(checks, softReadyCheck("redis", func() error {
+				if redisClient == nil {
+					observability.SetSoftDependencyHealthy("redis", false)
+					return fmt.Errorf("redis unavailable; service is running in degraded mode")
+				}
 				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 				defer cancel()
-				return redisClient.Ping(ctx).Err()
+				if err := redisClient.Ping(ctx).Err(); err != nil {
+					observability.SetSoftDependencyHealthy("redis", false)
+					return err
+				}
+				observability.SetSoftDependencyHealthy("redis", true)
+				return nil
 			}))
 		}
 		writeReadiness(w, checks)
@@ -242,6 +259,13 @@ func readyCheck(name string, fn func() error) readinessCheck {
 	return readinessCheck{Name: name, Status: "ok"}
 }
 
+func softReadyCheck(name string, fn func() error) readinessCheck {
+	if err := fn(); err != nil {
+		return readinessCheck{Name: name, Status: "degraded", Detail: err.Error()}
+	}
+	return readinessCheck{Name: name, Status: "ok"}
+}
+
 func checkHTTPDependency(ctx context.Context, baseURL string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/health", nil)
 	if err != nil {
@@ -263,10 +287,13 @@ func writeReadiness(w http.ResponseWriter, checks []readinessCheck) {
 	status := http.StatusOK
 	body := readinessResponse{Status: "ok", Checks: checks}
 	for _, check := range checks {
-		if check.Status != "ok" {
+		if check.Status == "fail" {
 			status = http.StatusServiceUnavailable
 			body.Status = "fail"
 			break
+		}
+		if check.Status == "degraded" && body.Status == "ok" {
+			body.Status = "degraded"
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")

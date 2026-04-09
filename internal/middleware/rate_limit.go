@@ -3,16 +3,22 @@ package middleware
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
-	"golang.org/x/time/rate"
-
 	"vihi-search-service/internal/config"
+	"vihi-search-service/internal/observability"
+	"vihi-search-service/internal/ratelimit"
 )
 
 var ErrRateLimitExceeded = errors.New("rate limit exceeded")
+
+type limiter interface {
+	Allow(ctx context.Context, key string, rpm, burst int) (bool, error)
+}
 
 // Procedures that are rate limited (Search and SearchAutocomplete)
 const (
@@ -20,74 +26,69 @@ const (
 	ProcedureSearchAutocomplete = "/search.v1.SearchService/SearchAutocomplete"
 )
 
-// rateLimitKey returns a key for rate limiting: user ID when authenticated, else client IP.
-func rateLimitKey(ctx context.Context, req connect.AnyRequest) string {
-	if uid := GetUserIDFromContext(ctx); uid != "" {
-		return "u:" + uid
-	}
-	if ip := req.Header().Get(HeaderClientIP); ip != "" {
-		return "ip:" + ip
-	}
-	// Fallback: use Forwarded/X-Forwarded-For if set by gateway/proxy
-	if fwd := req.Header().Get("X-Forwarded-For"); fwd != "" {
-		return "ip:" + fwd
-	}
-	return "ip:unknown"
-}
-
-// limiters holds per-key rate limiters (lazy creation with mutex).
-type limiters struct {
-	mu       sync.Mutex
-	limiters map[string]*rate.Limiter
-	limit    rate.Limit
-	burst    int
-}
-
-func (l *limiters) get(key string) *rate.Limiter {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	lim, ok := l.limiters[key]
-	if !ok {
-		lim = rate.NewLimiter(l.limit, l.burst)
-		l.limiters[key] = lim
-	}
-	return lim
-}
+var searchRateLimitWarnState sync.Map
 
 // NewRateLimitInterceptor returns an interceptor that rate limits Search and SearchAutocomplete.
-// Uses per-user ID when authenticated, else per client IP. Config: RateLimitRPM and RateLimitBurst.
-func NewRateLimitInterceptor(cfg *config.Config) connect.UnaryInterceptorFunc {
-	if cfg == nil || !cfg.Service.RateLimitEnabled {
+// Uses per-user ID when authenticated, else per client IP.
+func NewRateLimitInterceptor(cfg *config.Config, limiter limiter) connect.UnaryInterceptorFunc {
+	if cfg == nil || !cfg.Service.RateLimitEnabled || limiter == nil {
 		return func(next connect.UnaryFunc) connect.UnaryFunc {
 			return next
 		}
 	}
-	rpm := cfg.Service.RateLimitRPM
-	if rpm < 1 {
-		rpm = 60
-	}
-	burst := cfg.Service.RateLimitBurst
-	if burst < 1 {
-		burst = 20
-	}
-	// rate.Limit is per second; rpm/60 = per second
-	lim := rate.Limit(float64(rpm) / 60.0)
-	lm := &limiters{
-		limiters: make(map[string]*rate.Limiter),
-		limit:    lim,
-		burst:    burst,
-	}
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			procedure := req.Spec().Procedure
-			if procedure != ProcedureSearch && procedure != ProcedureSearchAutocomplete {
+			rpm, burst, ok := rateLimitBudget(cfg, procedure)
+			if !ok {
 				return next(ctx, req)
 			}
-			key := rateLimitKey(ctx, req)
-			if !lm.get(key).Allow() {
+			key := rateLimitPrincipal(ctx, req, cfg.Service.TrustProxyHeaders)
+			allowed, err := limiter.Allow(ctx, rateLimitRedisKey(procedure, key), rpm, burst)
+			if err != nil {
+				observability.IncRateLimitError(procedure)
+				observability.SetSoftDependencyHealthy("redis", false)
+				logRateLimitDegraded(procedure, err)
+				if cfg.Service.RateLimitFailOpen {
+					return next(ctx, req)
+				}
+				return nil, connect.NewError(connect.CodeUnavailable, err)
+			}
+			observability.SetSoftDependencyHealthy("redis", true)
+			if !allowed {
+				observability.IncRateLimitRejection(procedure)
 				return nil, connect.NewError(connect.CodeResourceExhausted, ErrRateLimitExceeded)
 			}
 			return next(ctx, req)
 		}
 	}
+}
+
+func rateLimitBudget(cfg *config.Config, procedure string) (int, int, bool) {
+	switch procedure {
+	case ProcedureSearch:
+		return cfg.Service.SearchRateLimitRPM, cfg.Service.SearchRateLimitBurst, true
+	case ProcedureSearchAutocomplete:
+		return cfg.Service.AutocompleteRateLimitRPM, cfg.Service.AutocompleteRateLimitBurst, true
+	default:
+		return 0, 0, false
+	}
+}
+
+func rateLimitRedisKey(procedure, key string) string {
+	procedure = ratelimit.SanitizeKeyComponent(procedure)
+	return procedure + ":" + key
+}
+
+func logRateLimitDegraded(procedure string, err error) {
+	const minInterval = time.Minute
+
+	now := time.Now()
+	lastAny, _ := searchRateLimitWarnState.LoadOrStore(procedure, time.Time{})
+	last, _ := lastAny.(time.Time)
+	if now.Sub(last) < minInterval {
+		return
+	}
+	searchRateLimitWarnState.Store(procedure, now)
+	slog.Warn("rate limiter degraded", "procedure", ratelimit.SanitizeKeyComponent(procedure), "fail_open", true, "error", err)
 }
