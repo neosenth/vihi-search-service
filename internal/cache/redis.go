@@ -26,12 +26,12 @@ func NewRedisCache(client *redis.Client, prefix string) *RedisCache {
 }
 
 // GetSearchResults retrieves cached search results
-func (c *RedisCache) GetSearchResults(ctx context.Context, query string, types []searchv1.SearchType) (*searchv1.SearchResponse, error) {
+func (c *RedisCache) GetSearchResults(ctx context.Context, query string, types []searchv1.SearchType, includeAllTypeSummary bool) (*searchv1.SearchResponse, error) {
 	if c.client == nil {
 		return nil, fmt.Errorf("redis client not initialized")
 	}
 
-	key := c.getSearchKey(query, types)
+	key := c.getSearchKey(query, types, includeAllTypeSummary)
 	data, err := c.client.Get(ctx, key).Result()
 	if err == redis.Nil {
 		return nil, nil // Cache miss
@@ -49,12 +49,12 @@ func (c *RedisCache) GetSearchResults(ctx context.Context, query string, types [
 }
 
 // SetSearchResults caches search results
-func (c *RedisCache) SetSearchResults(ctx context.Context, query string, types []searchv1.SearchType, response *searchv1.SearchResponse, ttl time.Duration) error {
+func (c *RedisCache) SetSearchResults(ctx context.Context, query string, types []searchv1.SearchType, includeAllTypeSummary bool, response *searchv1.SearchResponse, ttl time.Duration) error {
 	if c.client == nil {
 		return nil // Cache disabled
 	}
 
-	key := c.getSearchKey(query, types)
+	key := c.getSearchKey(query, types, includeAllTypeSummary)
 	data, err := json.Marshal(response)
 	if err != nil {
 		return fmt.Errorf("failed to marshal response: %w", err)
@@ -75,10 +75,14 @@ func (c *RedisCache) InvalidateSearchResults(ctx context.Context, query string) 
 
 	// Invalidate all type combinations for this query
 	patterns := []string{
-		c.getSearchKey(query, nil),
-		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_USERS}),
-		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_CONTENT}),
-		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_HASHTAGS}),
+		c.getSearchKey(query, nil, false),
+		c.getSearchKey(query, nil, true),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_USERS}, false),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_USERS}, true),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_CONTENT}, false),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_CONTENT}, true),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_HASHTAGS}, false),
+		c.getSearchKey(query, []searchv1.SearchType{searchv1.SearchType_SEARCH_TYPE_HASHTAGS}, true),
 	}
 
 	for _, pattern := range patterns {
@@ -92,7 +96,7 @@ func (c *RedisCache) InvalidateSearchResults(ctx context.Context, query string) 
 }
 
 // getSearchKey generates a cache key for a search query
-func (c *RedisCache) getSearchKey(query string, types []searchv1.SearchType) string {
+func (c *RedisCache) getSearchKey(query string, types []searchv1.SearchType, includeAllTypeSummary bool) string {
 	typeStr := "all"
 	if len(types) > 0 {
 		typeStr = ""
@@ -103,5 +107,9 @@ func (c *RedisCache) getSearchKey(query string, types []searchv1.SearchType) str
 			typeStr += t.String()
 		}
 	}
-	return fmt.Sprintf("%s:search:%s:%s", c.prefix, query, typeStr)
+	summaryScope := "requested"
+	if includeAllTypeSummary {
+		summaryScope = "all-summary"
+	}
+	return fmt.Sprintf("%s:search:%s:%s:%s", c.prefix, query, typeStr, summaryScope)
 }

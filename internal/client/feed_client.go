@@ -81,7 +81,7 @@ func (c *FeedClient) SearchContent(ctx context.Context, query string, limit, off
 }
 
 // SearchHashtags calls FeedService.SearchHashtags and returns results as HashtagSearchResult.
-func (c *FeedClient) SearchHashtags(ctx context.Context, query string, limit int) ([]*HashtagSearchResult, error) {
+func (c *FeedClient) SearchHashtags(ctx context.Context, query string, limit int) ([]*HashtagSearchResult, int64, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -97,7 +97,7 @@ func (c *FeedClient) SearchHashtags(ctx context.Context, query string, limit int
 
 	resp, err := c.client.SearchHashtags(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("feed SearchHashtags: %w", err)
+		return nil, 0, fmt.Errorf("feed SearchHashtags: %w", err)
 	}
 
 	results := make([]*HashtagSearchResult, 0, len(resp.Msg.Hashtags))
@@ -108,7 +108,11 @@ func (c *FeedClient) SearchHashtags(ctx context.Context, query string, limit int
 		}
 		results = append(results, hs)
 	}
-	return results, nil
+	total := resp.Msg.TotalCount
+	if total == 0 {
+		total = int64(len(results))
+	}
+	return results, total, nil
 }
 
 // feedItemToSearchResult maps flattened FeedItem to ContentSearchResult.

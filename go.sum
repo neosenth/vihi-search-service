@@ -4,6 +4,8 @@ connectrpc.com/grpcreflect v1.2.0 h1:Q6og1S7HinmtbEuBvARLNwYmTbhEGRpHDhqrPNlmK+U
 connectrpc.com/grpcreflect v1.2.0/go.mod h1:nwSOKmE8nU5u/CidgHtPYk1PFI3U9ignz7iDMxOYkSY=
 git.xsenth.com/neosenth/vihi-gen-go v0.0.139 h1:Cu+NUglbPGqEwN0MtQsTsHo5e/YTcna8F4cCWjdfU74=
 git.xsenth.com/neosenth/vihi-gen-go v0.0.139/go.mod h1:4pjmOUEkjBepCcMP1VXocq4RENDGK+e8konrxcsS7QE=
+git.xsenth.com/neosenth/vihi-gen-go v0.0.148 h1:vR3CPDAx62dZN8wjkbI0qHs143Q0klM8hJB/U4HhBV4=
+git.xsenth.com/neosenth/vihi-gen-go v0.0.148/go.mod h1:4pjmOUEkjBepCcMP1VXocq4RENDGK+e8konrxcsS7QE=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=

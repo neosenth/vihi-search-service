@@ -32,6 +32,17 @@ type SearchService struct {
 	config       *config.Config
 }
 
+const (
+	searchSummaryOnlyLimit   = 1
+	searchHashtagWindowLimit = 100
+)
+
+type searchSummaryTotals struct {
+	users    int64
+	contents int64
+	hashtags int64
+}
+
 // NewSearchService creates a new search service.
 // Pass a non-nil feedClient to use FeedService for content/hashtag results.
 func NewSearchService(
@@ -94,15 +105,12 @@ func (s *SearchService) Search(
 		}()
 	}
 
-	// Determine what to search
 	types := req.Types
-	searchUsers := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_USERS)
-	searchContent := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_CONTENT)
-	searchHashtags := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_HASHTAGS)
+	includeAllTypeSummary := req.IncludeAllTypeSummary
 
 	// Check cache if enabled; skip cache for authenticated users so personalization is always applied
 	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" {
-		if cached, err := s.cache.GetSearchResults(ctx, query, types); err == nil && cached != nil {
+		if cached, err := s.cache.GetSearchResults(ctx, query, types, includeAllTypeSummary); err == nil && cached != nil {
 			return cached, nil
 		}
 	}
@@ -120,151 +128,494 @@ func (s *SearchService) Search(
 	if req.Pagination != nil && req.Pagination.Page > 0 {
 		page = int(req.Pagination.Page)
 	}
+	var response *searchv1.SearchResponse
+	requestedType, hasSingleRequestedType := singleRequestedType(types)
+	if hasSingleRequestedType {
+		response = s.searchSingleType(
+			ctx,
+			query,
+			requestedType,
+			page,
+			pageSize,
+			includeAllTypeSummary,
+		)
+	} else {
+		response = s.searchMultiType(
+			ctx,
+			query,
+			types,
+			page,
+			pageSize,
+			includeAllTypeSummary,
+		)
+	}
+
+	// Cache results if enabled (do not cache for authenticated users; do not cache empty results)
+	if s.config.Cache.Enabled &&
+		s.cache != nil &&
+		middleware.GetUserIDFromContext(ctx) == "" &&
+		response.GetPagination().GetTotalItems() > 0 {
+		if err := s.cache.SetSearchResults(
+			ctx,
+			query,
+			types,
+			includeAllTypeSummary,
+			response,
+			s.cacheTTLForTypes(types),
+		); err != nil {
+			slog.Warn("failed to cache search results", "error", err, "query", query)
+		}
+	}
+
+	return response, nil
+}
+
+func (s *SearchService) searchSingleType(
+	ctx context.Context,
+	query string,
+	requestedType searchv1.SearchType,
+	page, pageSize int,
+	includeAllTypeSummary bool,
+) *searchv1.SearchResponse {
 	offset := (page - 1) * pageSize
+	summary := searchSummaryTotals{}
 
-	// Limit per service (fetch more than needed for better ranking)
-	limitPerService := pageSize * 2 // Fetch 2x for better ranking
+	var requestedResults []*searchv1.SearchResult
+	var requestedTotal int64
+	var paginationTotal int64
 
-	// Parallel execution
 	var wg sync.WaitGroup
 	var userResults []*client.UserSearchResult
 	var contentResults []*client.ContentSearchResult
 	var hashtagResults []*client.HashtagSearchResult
 	var userErr, contentErr, hashtagErr error
 
-	if searchUsers {
+	loadUserTotals := includeAllTypeSummary || requestedType == searchv1.SearchType_SEARCH_TYPE_USERS
+	loadContentTotals := includeAllTypeSummary || requestedType == searchv1.SearchType_SEARCH_TYPE_CONTENT
+	loadHashtagTotals := includeAllTypeSummary || requestedType == searchv1.SearchType_SEARCH_TYPE_HASHTAGS
+
+	if loadUserTotals && s.userClient != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			userResults, _, userErr = s.userClient.SearchUsers(ctx, query, limitPerService, 0)
+			limit := searchSummaryOnlyLimit
+			fetchOffset := 0
+			if requestedType == searchv1.SearchType_SEARCH_TYPE_USERS {
+				limit = pageSize
+				fetchOffset = offset
+			}
+			var total int64
+			userResults, total, userErr = s.userClient.SearchUsers(
+				ctx,
+				query,
+				limit,
+				fetchOffset,
+			)
+			summary.users = total
 		}()
 	}
 
-	if searchContent {
+	if loadContentTotals {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if s.feedClient != nil {
-				start := time.Now()
-				contentResults, _, contentErr = s.feedClient.SearchContent(ctx, query, limitPerService, 0)
-				if contentErr != nil {
-					observability.RecordContentDelegation("error", time.Since(start))
-				} else {
-					observability.RecordContentDelegation("success", time.Since(start))
-				}
-			} else {
+			if s.feedClient == nil {
 				contentResults = []*client.ContentSearchResult{}
-				// Content/hashtag discovery moved to FeedService; set FEED_SERVICE_URL for content/hashtag search
+				return
+			}
+
+			start := time.Now()
+			limit := searchSummaryOnlyLimit
+			fetchOffset := 0
+			if requestedType == searchv1.SearchType_SEARCH_TYPE_CONTENT {
+				limit = pageSize
+				fetchOffset = offset
+			}
+			var total int64
+			contentResults, total, contentErr = s.feedClient.SearchContent(
+				ctx,
+				query,
+				limit,
+				fetchOffset,
+			)
+			summary.contents = total
+			if contentErr != nil {
+				observability.RecordContentDelegation("error", time.Since(start))
+			} else {
+				observability.RecordContentDelegation("success", time.Since(start))
 			}
 		}()
 	}
 
-	if searchHashtags {
+	if loadHashtagTotals {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if s.feedClient != nil {
-				hashtagResults, hashtagErr = s.feedClient.SearchHashtags(ctx, query, limitPerService)
-			} else {
+			if s.feedClient == nil {
 				hashtagResults = []*client.HashtagSearchResult{}
-				// Hashtag discovery moved to FeedService; set FEED_SERVICE_URL for hashtag search
+				return
 			}
+
+			limit := searchSummaryOnlyLimit
+			if requestedType == searchv1.SearchType_SEARCH_TYPE_HASHTAGS {
+				limit = minInt(searchHashtagWindowLimit, offset+pageSize)
+			}
+			var total int64
+			hashtagResults, total, hashtagErr = s.feedClient.SearchHashtags(
+				ctx,
+				query,
+				limit,
+			)
+			summary.hashtags = total
 		}()
 	}
 
 	wg.Wait()
 
-	// Handle errors (log but don't fail the whole request)
 	if userErr != nil {
 		slog.Warn("user search upstream failed", "error", userErr, "query", query)
 		userResults = []*client.UserSearchResult{}
+		summary.users = 0
 	}
 	if contentErr != nil {
 		slog.Warn("content search upstream failed", "error", contentErr, "query", query)
 		contentResults = []*client.ContentSearchResult{}
+		summary.contents = 0
 	}
 	if hashtagErr != nil {
 		slog.Warn("hashtag search upstream failed", "error", hashtagErr, "query", query)
 		hashtagResults = []*client.HashtagSearchResult{}
+		summary.hashtags = 0
 	}
 
-	// Aggregate and rank results
-	allResults := s.aggregator.AggregateAndRank(query, userResults, contentResults, hashtagResults)
+	switch requestedType {
+	case searchv1.SearchType_SEARCH_TYPE_USERS:
+		requestedResults = s.aggregator.AggregateAndRank(
+			query,
+			userResults,
+			nil,
+			nil,
+		)
+		requestedTotal = summary.users
+		paginationTotal = requestedTotal
+	case searchv1.SearchType_SEARCH_TYPE_CONTENT:
+		requestedResults = s.aggregator.AggregateAndRank(
+			query,
+			nil,
+			contentResults,
+			nil,
+		)
+		requestedTotal = summary.contents
+		paginationTotal = requestedTotal
+	case searchv1.SearchType_SEARCH_TYPE_HASHTAGS:
+		pageHashtags := paginateHashtagWindow(hashtagResults, offset, pageSize)
+		requestedResults = s.aggregator.AggregateAndRank(
+			query,
+			nil,
+			nil,
+			pageHashtags,
+		)
+		requestedTotal = summary.hashtags
+		paginationTotal = minInt64(summary.hashtags, searchHashtagWindowLimit)
+	default:
+		requestedResults = []*searchv1.SearchResult{}
+	}
 
-	// Apply personalization if user is authenticated
-	// Get user ID from context (set by auth middleware; use middleware helper for correct key)
+	if !includeAllTypeSummary {
+		summary = onlyRequestedSummary(requestedType, requestedTotal)
+	}
+
+	hasNext := int64(offset+len(requestedResults)) < paginationTotal
+	return buildSearchResponse(
+		requestedResults,
+		summary,
+		page,
+		pageSize,
+		paginationTotal,
+		hasNext,
+	)
+}
+
+func (s *SearchService) searchMultiType(
+	ctx context.Context,
+	query string,
+	types []searchv1.SearchType,
+	page, pageSize int,
+	includeAllTypeSummary bool,
+) *searchv1.SearchResponse {
+	searchUsersRequested := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_USERS)
+	searchContentRequested := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_CONTENT)
+	searchHashtagsRequested := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_HASHTAGS)
+
+	loadUserTotals := searchUsersRequested || includeAllTypeSummary
+	loadContentTotals := searchContentRequested || includeAllTypeSummary
+	loadHashtagTotals := searchHashtagsRequested || includeAllTypeSummary
+	limitPerService := pageSize * 2
+
+	var wg sync.WaitGroup
+	var userResults []*client.UserSearchResult
+	var contentResults []*client.ContentSearchResult
+	var hashtagResults []*client.HashtagSearchResult
+	var summary searchSummaryTotals
+	var userErr, contentErr, hashtagErr error
+
+	if loadUserTotals && s.userClient != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			limit := searchSummaryOnlyLimit
+			if searchUsersRequested {
+				limit = limitPerService
+			}
+			var total int64
+			userResults, total, userErr = s.userClient.SearchUsers(ctx, query, limit, 0)
+			summary.users = total
+		}()
+	}
+
+	if loadContentTotals {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if s.feedClient == nil {
+				contentResults = []*client.ContentSearchResult{}
+				return
+			}
+
+			start := time.Now()
+			limit := searchSummaryOnlyLimit
+			if searchContentRequested {
+				limit = limitPerService
+			}
+			var total int64
+			contentResults, total, contentErr = s.feedClient.SearchContent(ctx, query, limit, 0)
+			summary.contents = total
+			if contentErr != nil {
+				observability.RecordContentDelegation("error", time.Since(start))
+			} else {
+				observability.RecordContentDelegation("success", time.Since(start))
+			}
+		}()
+	}
+
+	if loadHashtagTotals {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if s.feedClient == nil {
+				hashtagResults = []*client.HashtagSearchResult{}
+				return
+			}
+
+			limit := searchSummaryOnlyLimit
+			if searchHashtagsRequested {
+				limit = limitPerService
+			}
+			var total int64
+			hashtagResults, total, hashtagErr = s.feedClient.SearchHashtags(ctx, query, limit)
+			summary.hashtags = total
+		}()
+	}
+
+	wg.Wait()
+
+	if userErr != nil {
+		slog.Warn("user search upstream failed", "error", userErr, "query", query)
+		userResults = []*client.UserSearchResult{}
+		summary.users = 0
+	}
+	if contentErr != nil {
+		slog.Warn("content search upstream failed", "error", contentErr, "query", query)
+		contentResults = []*client.ContentSearchResult{}
+		summary.contents = 0
+	}
+	if hashtagErr != nil {
+		slog.Warn("hashtag search upstream failed", "error", hashtagErr, "query", query)
+		hashtagResults = []*client.HashtagSearchResult{}
+		summary.hashtags = 0
+	}
+
+	if !searchUsersRequested {
+		userResults = nil
+		if !includeAllTypeSummary {
+			summary.users = 0
+		}
+	}
+	if !searchContentRequested {
+		contentResults = nil
+		if !includeAllTypeSummary {
+			summary.contents = 0
+		}
+	}
+	if !searchHashtagsRequested {
+		hashtagResults = nil
+		if !includeAllTypeSummary {
+			summary.hashtags = 0
+		}
+	}
+
+	allResults := s.aggregator.AggregateAndRank(
+		query,
+		userResults,
+		contentResults,
+		hashtagResults,
+	)
+
 	if s.personalizer != nil {
 		if userIDStr := middleware.GetUserIDFromContext(ctx); userIDStr != "" {
 			allResults = s.personalizer.PersonalizeResults(ctx, userIDStr, allResults, query)
 		}
 	}
 
-	// Apply pagination to ranked results
-	totalResults := int64(len(allResults))
-	start := offset
-	end := offset + pageSize
-	if start > len(allResults) {
-		start = len(allResults)
-	}
-	if end > len(allResults) {
-		end = len(allResults)
-	}
-
-	var paginatedResults []*searchv1.SearchResult
+	offset := (page - 1) * pageSize
+	start := minInt(offset, len(allResults))
+	end := minInt(offset+pageSize, len(allResults))
+	paginatedResults := []*searchv1.SearchResult{}
 	if start < end {
 		paginatedResults = allResults[start:end]
-	} else {
-		paginatedResults = []*searchv1.SearchResult{}
 	}
 
-	// Count by type
-	var totalUsers, totalContents, totalHashtags int64
-	for _, result := range allResults {
-		switch result.Type {
-		case searchv1.SearchType_SEARCH_TYPE_USERS:
-			totalUsers++
+	if !includeAllTypeSummary {
+		summary = requestedSummaryOnly(
+			searchUsersRequested,
+			searchContentRequested,
+			searchHashtagsRequested,
+			summary,
+		)
+	}
+
+	return buildSearchResponse(
+		paginatedResults,
+		summary,
+		page,
+		pageSize,
+		int64(len(allResults)),
+		end < len(allResults),
+	)
+}
+
+func (s *SearchService) cacheTTLForTypes(types []searchv1.SearchType) time.Duration {
+	if len(types) == 1 {
+		switch types[0] {
 		case searchv1.SearchType_SEARCH_TYPE_CONTENT:
-			totalContents++
+			return s.config.Cache.VideoTTL
 		case searchv1.SearchType_SEARCH_TYPE_HASHTAGS:
-			totalHashtags++
+			return s.config.Cache.HashtagTTL
 		}
 	}
+	if containsType(types, searchv1.SearchType_SEARCH_TYPE_CONTENT) {
+		return s.config.Cache.VideoTTL
+	}
+	if containsType(types, searchv1.SearchType_SEARCH_TYPE_HASHTAGS) {
+		return s.config.Cache.HashtagTTL
+	}
+	return s.config.Cache.UserTTL
+}
 
-	// Build response
-	response := &searchv1.SearchResponse{
-		Results: paginatedResults,
+func buildSearchResponse(
+	results []*searchv1.SearchResult,
+	summary searchSummaryTotals,
+	page, pageSize int,
+	totalItems int64,
+	hasNext bool,
+) *searchv1.SearchResponse {
+	totalSummary := summary.users + summary.contents + summary.hashtags
+	totalPages := int32(0)
+	if pageSize > 0 && totalItems > 0 {
+		totalPages = int32((totalItems + int64(pageSize) - 1) / int64(pageSize))
+	}
+	return &searchv1.SearchResponse{
+		Results: results,
 		Summary: &searchv1.SearchSummary{
-			TotalUsers:    totalUsers,
-			TotalContents: totalContents,
-			TotalHashtags: totalHashtags,
-			TotalResults:  totalResults,
+			TotalUsers:    summary.users,
+			TotalContents: summary.contents,
+			TotalHashtags: summary.hashtags,
+			TotalResults:  totalSummary,
 		},
 		Pagination: &commonv1.PaginationResponse{
 			Page:        int32(page),
 			PageSize:    int32(pageSize),
-			TotalItems:  totalResults,
-			TotalPages:  int32((totalResults + int64(pageSize) - 1) / int64(pageSize)),
-			HasNext:     end < len(allResults),
+			TotalItems:  totalItems,
+			TotalPages:  totalPages,
+			HasNext:     hasNext,
 			HasPrevious: page > 1,
 		},
 	}
+}
 
-	// Cache results if enabled (do not cache for authenticated users; do not cache empty results)
-	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" && totalResults > 0 {
-		// Determine TTL based on result type
-		ttl := s.config.Cache.UserTTL
-		if searchContent {
-			ttl = s.config.Cache.VideoTTL
-		} else if searchHashtags {
-			ttl = s.config.Cache.HashtagTTL
-		}
-
-		if err := s.cache.SetSearchResults(ctx, query, types, response, ttl); err != nil {
-			slog.Warn("failed to cache search results", "error", err, "query", query)
-		}
+func singleRequestedType(types []searchv1.SearchType) (searchv1.SearchType, bool) {
+	if len(types) != 1 {
+		return searchv1.SearchType_SEARCH_TYPE_UNSPECIFIED, false
 	}
+	requestedType := types[0]
+	if requestedType == searchv1.SearchType_SEARCH_TYPE_UNSPECIFIED {
+		return searchv1.SearchType_SEARCH_TYPE_UNSPECIFIED, false
+	}
+	return requestedType, true
+}
 
-	return response, nil
+func onlyRequestedSummary(
+	requestedType searchv1.SearchType,
+	requestedTotal int64,
+) searchSummaryTotals {
+	switch requestedType {
+	case searchv1.SearchType_SEARCH_TYPE_USERS:
+		return searchSummaryTotals{users: requestedTotal}
+	case searchv1.SearchType_SEARCH_TYPE_CONTENT:
+		return searchSummaryTotals{contents: requestedTotal}
+	case searchv1.SearchType_SEARCH_TYPE_HASHTAGS:
+		return searchSummaryTotals{hashtags: requestedTotal}
+	default:
+		return searchSummaryTotals{}
+	}
+}
+
+func requestedSummaryOnly(
+	includeUsers, includeContents, includeHashtags bool,
+	summary searchSummaryTotals,
+) searchSummaryTotals {
+	if !includeUsers {
+		summary.users = 0
+	}
+	if !includeContents {
+		summary.contents = 0
+	}
+	if !includeHashtags {
+		summary.hashtags = 0
+	}
+	return summary
+}
+
+func paginateHashtagWindow(
+	results []*client.HashtagSearchResult,
+	offset, pageSize int,
+) []*client.HashtagSearchResult {
+	if offset < 0 {
+		offset = 0
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	start := minInt(offset, len(results))
+	end := minInt(offset+pageSize, len(results))
+	if start >= end {
+		return []*client.HashtagSearchResult{}
+	}
+	return results[start:end]
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func minInt64(a int64, b int) int64 {
+	if a < int64(b) {
+		return a
+	}
+	return int64(b)
 }
 
 // SearchAutocomplete provides autocomplete suggestions
