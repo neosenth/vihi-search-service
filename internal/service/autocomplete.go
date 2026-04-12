@@ -12,11 +12,17 @@ import (
 
 // maxAutocompleteQueryLength caps query length for Redis keys and prefix iteration
 const maxAutocompleteQueryLength = 200
+const searchAnalyticsVersion = "v2"
 
 // AutocompleteService handles autocomplete search suggestions
 type AutocompleteService struct {
 	redis  *redis.Client
 	prefix string
+}
+
+type PopularSearch struct {
+	Query    string
+	UseCount int64
 }
 
 // NewAutocompleteService creates a new autocomplete service
@@ -119,7 +125,7 @@ func (s *AutocompleteService) RecordSearch(ctx context.Context, query string) er
 		pipe.Expire(ctx, key, 30*24*time.Hour)
 	}
 
-	analyticsKey := fmt.Sprintf("%s:analytics:searches", s.prefix)
+	analyticsKey := s.searchAnalyticsKey()
 	pipe.ZIncrBy(ctx, analyticsKey, 1, query)
 	pipe.Expire(ctx, analyticsKey, 90*24*time.Hour)
 
@@ -131,25 +137,59 @@ func (s *AutocompleteService) RecordSearch(ctx context.Context, query string) er
 	return nil
 }
 
-// GetPopularSearches returns the most popular search queries
-func (s *AutocompleteService) GetPopularSearches(ctx context.Context, limit int) ([]string, error) {
+// GetPopularSearches returns the most popular full search queries.
+func (s *AutocompleteService) GetPopularSearches(ctx context.Context, limit int) ([]PopularSearch, error) {
 	if s.redis == nil {
-		return []string{}, nil
+		return []PopularSearch{}, nil
 	}
 
 	if limit <= 0 {
 		limit = 10
 	}
-	if limit > 100 {
-		limit = 100
+	if limit > 500 {
+		limit = 500
 	}
 
-	analyticsKey := fmt.Sprintf("%s:analytics:searches", s.prefix)
-	suggestions, err := s.redis.ZRevRange(ctx, analyticsKey, 0, int64(limit-1)).Result()
+	analyticsKey := s.searchAnalyticsKey()
+	searches, err := s.redis.ZRevRangeWithScores(ctx, analyticsKey, 0, int64(limit-1)).Result()
 	if err != nil {
 		slog.Warn("autocomplete GetPopularSearches degraded", "error", err)
-		return []string{}, nil
+		return []PopularSearch{}, nil
 	}
 
-	return suggestions, nil
+	result := make([]PopularSearch, 0, len(searches))
+	for _, item := range searches {
+		query, ok := item.Member.(string)
+		if !ok {
+			continue
+		}
+		query = strings.TrimSpace(query)
+		if query == "" {
+			continue
+		}
+		result = append(result, PopularSearch{
+			Query:    query,
+			UseCount: int64(item.Score),
+		})
+	}
+
+	return result, nil
+}
+
+func (s *AutocompleteService) CountRecordedSearches(ctx context.Context) (int64, error) {
+	if s.redis == nil {
+		return 0, nil
+	}
+
+	analyticsKey := s.searchAnalyticsKey()
+	total, err := s.redis.ZCard(ctx, analyticsKey).Result()
+	if err != nil {
+		slog.Warn("autocomplete CountRecordedSearches degraded", "error", err)
+		return 0, nil
+	}
+	return total, nil
+}
+
+func (s *AutocompleteService) searchAnalyticsKey() string {
+	return fmt.Sprintf("%s:analytics:searches:%s", s.prefix, searchAnalyticsVersion)
 }

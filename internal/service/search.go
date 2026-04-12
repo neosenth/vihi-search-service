@@ -96,8 +96,9 @@ func (s *SearchService) Search(
 		query = s.fuzzyMatcher.CorrectQuery(query)
 	}
 
-	// Record search for autocomplete and analytics (async, don't block; short timeout to avoid lingering goroutines)
-	if s.autocomplete != nil {
+	// Record intentional searches for autocomplete and analytics (async, don't block).
+	// Suggestion/typeahead callers can opt out so they do not pollute popular-search analytics.
+	if s.autocomplete != nil && !req.GetSkipAnalytics() {
 		go func() {
 			recordCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -633,8 +634,8 @@ func (s *SearchService) SearchAutocomplete(
 	if limit <= 0 {
 		limit = 10
 	}
-	if limit > 50 {
-		limit = 50
+	if limit > 500 {
+		limit = 500
 	}
 
 	if s.autocomplete == nil {
@@ -655,6 +656,69 @@ func (s *SearchService) SearchAutocomplete(
 
 	return &searchv1.SearchAutocompleteResponse{
 		Suggestions: suggestions,
+	}, nil
+}
+
+// GetPopularSearches returns the most popular full search terms from analytics.
+func (s *SearchService) GetPopularSearches(
+	ctx context.Context,
+	req *searchv1.GetPopularSearchesRequest,
+) (*searchv1.GetPopularSearchesResponse, error) {
+	startedAt := time.Now()
+	outcome := "ok"
+	defer func() {
+		observability.RecordRequest("popular_searches", outcome, time.Since(startedAt))
+	}()
+
+	limit := int(req.GetLimit())
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	if s.autocomplete == nil {
+		outcome = "degraded"
+		return &searchv1.GetPopularSearchesResponse{
+			Searches: []*searchv1.PopularSearchSummary{},
+		}, nil
+	}
+
+	total, err := s.autocomplete.CountRecordedSearches(ctx)
+	if err != nil {
+		outcome = "error"
+		slog.Warn("popular searches total failed", "error", err)
+		return &searchv1.GetPopularSearchesResponse{
+			Searches: []*searchv1.PopularSearchSummary{},
+		}, nil
+	}
+
+	searches, err := s.autocomplete.GetPopularSearches(ctx, limit)
+	if err != nil {
+		outcome = "error"
+		slog.Warn("popular searches failed", "error", err)
+		return &searchv1.GetPopularSearchesResponse{
+			Searches: []*searchv1.PopularSearchSummary{},
+			Total:    total,
+		}, nil
+	}
+
+	result := make([]*searchv1.PopularSearchSummary, 0, len(searches))
+	for _, item := range searches {
+		query := strings.TrimSpace(item.Query)
+		if query == "" {
+			continue
+		}
+		result = append(result, &searchv1.PopularSearchSummary{
+			Query:    query,
+			UseCount: item.UseCount,
+		})
+	}
+
+	return &searchv1.GetPopularSearchesResponse{
+		Searches: result,
+		Total:    total,
 	}, nil
 }
 

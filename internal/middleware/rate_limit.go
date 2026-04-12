@@ -24,6 +24,7 @@ type limiter interface {
 const (
 	ProcedureSearch             = "/search.v1.SearchService/Search"
 	ProcedureSearchAutocomplete = "/search.v1.SearchService/SearchAutocomplete"
+	ProcedureGetPopularSearches = "/search.v1.SearchService/GetPopularSearches"
 )
 
 var searchRateLimitWarnState sync.Map
@@ -68,7 +69,7 @@ func rateLimitBudget(cfg *config.Config, procedure string) (int, int, bool) {
 	switch procedure {
 	case ProcedureSearch:
 		return cfg.Service.SearchRateLimitRPM, cfg.Service.SearchRateLimitBurst, true
-	case ProcedureSearchAutocomplete:
+	case ProcedureSearchAutocomplete, ProcedureGetPopularSearches:
 		return cfg.Service.AutocompleteRateLimitRPM, cfg.Service.AutocompleteRateLimitBurst, true
 	default:
 		return 0, 0, false

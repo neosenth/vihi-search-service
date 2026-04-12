@@ -52,3 +52,16 @@ func (h *SearchHandler) SearchAutocomplete(
 
 	return connect.NewResponse(response), nil
 }
+
+// GetPopularSearches handles discover trending search requests.
+func (h *SearchHandler) GetPopularSearches(
+	ctx context.Context,
+	req *connect.Request[searchv1.GetPopularSearchesRequest],
+) (*connect.Response[searchv1.GetPopularSearchesResponse], error) {
+	response, err := h.searchService.GetPopularSearches(ctx, req.Msg)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(response), nil
+}
