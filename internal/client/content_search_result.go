@@ -3,6 +3,7 @@ package client
 import (
 	"time"
 
+	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	"github.com/google/uuid"
 )
 
@@ -11,7 +12,7 @@ type ContentSearchResult struct {
 	ID               uuid.UUID
 	ContentID        string
 	UserID           uuid.UUID
-	Caption          *string
+	Body             *commonv1.LocalizedText
 	ThumbnailURL     *string
 	ViewCount        int64
 	LikeCount        int64

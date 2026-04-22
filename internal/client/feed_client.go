@@ -41,7 +41,7 @@ func NewFeedClient(cfg FeedClientConfig) *FeedClient {
 }
 
 // SearchContent calls FeedService.SearchContent and returns results as content search results.
-func (c *FeedClient) SearchContent(ctx context.Context, query string, limit, offset int) ([]*ContentSearchResult, int64, error) {
+func (c *FeedClient) SearchContent(ctx context.Context, query string, limit, offset int, locale string) ([]*ContentSearchResult, int64, error) {
 	page := 1
 	if limit > 0 {
 		page = offset/limit + 1
@@ -52,6 +52,7 @@ func (c *FeedClient) SearchContent(ctx context.Context, query string, limit, off
 			Page:     int32(page),
 			PageSize: int32(limit),
 		},
+		LocaleContext: &commonv1.LocaleContext{Locale: locale},
 	})
 	req.Header().Set(feedServiceNameHeader, feedServiceName)
 	if uid := middleware.GetUserIDFromContext(ctx); uid != "" {
@@ -138,10 +139,7 @@ func feedItemToSearchResult(v *feedv1.FeedItem) (*ContentSearchResult, error) {
 		t := time.Unix(v.PublishedAt, 0)
 		publishedAt = &t
 	}
-	var caption, thumbURL *string
-	if v.Caption != nil && *v.Caption != "" {
-		caption = v.Caption
-	}
+	var thumbURL *string
 	if v.ThumbnailUrl != nil && *v.ThumbnailUrl != "" {
 		thumbURL = v.ThumbnailUrl
 	}
@@ -149,7 +147,7 @@ func feedItemToSearchResult(v *feedv1.FeedItem) (*ContentSearchResult, error) {
 		ID:               heroMediaAssetID,
 		ContentID:        v.ContentId,
 		UserID:           creatorID,
-		Caption:          caption,
+		Body:             v.Body,
 		ThumbnailURL:     thumbURL,
 		ViewCount:        v.ViewCount,
 		LikeCount:        v.LikeCount,

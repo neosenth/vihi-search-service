@@ -71,7 +71,7 @@ func (a *ResultAggregator) AggregateAndRank(
 					HeroMediaAssetId: content.ID.String(),
 					ContentId:        publicID,
 					UserId:           content.UserID.String(),
-					Caption:          getStringValue(content.Caption),
+					Body:             content.Body,
 					ThumbnailUrl:     getStringValue(content.ThumbnailURL),
 					ViewCount:        content.ViewCount,
 					LikeCount:        content.LikeCount,
@@ -190,9 +190,9 @@ func (a *ResultAggregator) calculateUserRelevance(user *client.UserSearchResult,
 func (a *ResultAggregator) calculateContentRelevance(content *client.ContentSearchResult, queryLower string) float64 {
 	score := 0.0
 
-	// Check caption (content/feed schema)
-	if content.Caption != nil {
-		descLower := strings.ToLower(*content.Caption)
+	// Check localized body text (content/feed schema)
+	if body := localizedSearchText(content.Body); body != "" {
+		descLower := strings.ToLower(body)
 		if strings.Contains(descLower, queryLower) {
 			// Count occurrences for better ranking
 			occurrences := strings.Count(descLower, queryLower)
@@ -232,6 +232,19 @@ func (a *ResultAggregator) calculateContentRelevance(content *client.ContentSear
 	}
 
 	return score
+}
+
+func localizedSearchText(text interface {
+	GetDisplayText() string
+	GetSourceText() string
+}) string {
+	if text == nil {
+		return ""
+	}
+	if display := strings.TrimSpace(text.GetDisplayText()); display != "" {
+		return display
+	}
+	return strings.TrimSpace(text.GetSourceText())
 }
 
 // calculateHashtagRelevance calculates relevance score for a hashtag result

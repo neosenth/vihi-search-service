@@ -108,10 +108,11 @@ func (s *SearchService) Search(
 
 	types := req.Types
 	includeAllTypeSummary := req.IncludeAllTypeSummary
+	locale := req.GetLocaleContext().GetLocale()
 
 	// Check cache if enabled; skip cache for authenticated users so personalization is always applied
 	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" {
-		if cached, err := s.cache.GetSearchResults(ctx, query, types, includeAllTypeSummary); err == nil && cached != nil {
+		if cached, err := s.cache.GetSearchResults(ctx, query, types, includeAllTypeSummary, locale); err == nil && cached != nil {
 			return cached, nil
 		}
 	}
@@ -139,6 +140,7 @@ func (s *SearchService) Search(
 			page,
 			pageSize,
 			includeAllTypeSummary,
+			locale,
 		)
 	} else {
 		response = s.searchMultiType(
@@ -148,6 +150,7 @@ func (s *SearchService) Search(
 			page,
 			pageSize,
 			includeAllTypeSummary,
+			locale,
 		)
 	}
 
@@ -161,6 +164,7 @@ func (s *SearchService) Search(
 			query,
 			types,
 			includeAllTypeSummary,
+			locale,
 			response,
 			s.cacheTTLForTypes(types),
 		); err != nil {
@@ -177,6 +181,7 @@ func (s *SearchService) searchSingleType(
 	requestedType searchv1.SearchType,
 	page, pageSize int,
 	includeAllTypeSummary bool,
+	locale string,
 ) *searchv1.SearchResponse {
 	offset := (page - 1) * pageSize
 	summary := searchSummaryTotals{}
@@ -238,6 +243,7 @@ func (s *SearchService) searchSingleType(
 				query,
 				limit,
 				fetchOffset,
+				locale,
 			)
 			summary.contents = total
 			if contentErr != nil {
@@ -343,6 +349,7 @@ func (s *SearchService) searchMultiType(
 	types []searchv1.SearchType,
 	page, pageSize int,
 	includeAllTypeSummary bool,
+	locale string,
 ) *searchv1.SearchResponse {
 	searchUsersRequested := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_USERS)
 	searchContentRequested := len(types) == 0 || containsType(types, searchv1.SearchType_SEARCH_TYPE_CONTENT)
@@ -389,7 +396,7 @@ func (s *SearchService) searchMultiType(
 				limit = limitPerService
 			}
 			var total int64
-			contentResults, total, contentErr = s.feedClient.SearchContent(ctx, query, limit, 0)
+			contentResults, total, contentErr = s.feedClient.SearchContent(ctx, query, limit, 0, locale)
 			summary.contents = total
 			if contentErr != nil {
 				observability.RecordContentDelegation("error", time.Since(start))
