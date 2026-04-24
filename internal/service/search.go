@@ -11,6 +11,7 @@ import (
 	"vihi-search-service/internal/cache"
 	"vihi-search-service/internal/client"
 	"vihi-search-service/internal/config"
+	localeutil "vihi-search-service/internal/locale"
 	"vihi-search-service/internal/middleware"
 	"vihi-search-service/internal/observability"
 	"vihi-search-service/pkg/errutil"
@@ -108,7 +109,7 @@ func (s *SearchService) Search(
 
 	types := req.Types
 	includeAllTypeSummary := req.IncludeAllTypeSummary
-	locale := req.GetLocaleContext().GetLocale()
+	locale := localeutil.Normalize(req.GetLocaleContext().GetLocale(), localeutil.Default)
 
 	// Check cache if enabled; skip cache for authenticated users so personalization is always applied
 	if s.config.Cache.Enabled && s.cache != nil && middleware.GetUserIDFromContext(ctx) == "" {

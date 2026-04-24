@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
+
+	localeutil "vihi-search-service/internal/locale"
 
 	"github.com/redis/go-redis/v9"
 
@@ -112,7 +113,7 @@ func (c *RedisCache) getSearchKey(query string, types []searchv1.SearchType, inc
 	if includeAllTypeSummary {
 		summaryScope = "all-summary"
 	}
-	locale = strings.TrimSpace(strings.ToLower(locale))
+	locale = localeutil.Normalize(locale, "")
 	if locale == "" {
 		locale = "default"
 	}
