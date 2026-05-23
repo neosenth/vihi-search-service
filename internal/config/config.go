@@ -51,6 +51,12 @@ type CacheConfig struct {
 	Enabled    bool
 }
 
+type NATSConfig struct {
+	Servers           []string
+	AuthToken         string
+	SubjectUserEvents string
+}
+
 type ServiceConfig struct {
 	DefaultPageSize            int
 	MaxPageSize                int
@@ -77,6 +83,7 @@ type Config struct {
 	FeedService        FeedServiceConfig
 	InteractionService InteractionServiceConfig
 	Cache              CacheConfig
+	NATS               NATSConfig
 	Service            ServiceConfig
 }
 
@@ -133,6 +140,11 @@ func Load() (*Config, error) {
 			HashtagTTL: getEnvAsDuration("CACHE_HASHTAG_TTL", 10*time.Minute),
 			Enabled:    getEnvAsBool("CACHE_ENABLED", true),
 		},
+		NATS: NATSConfig{
+			Servers:           getEnvAsCSV("NATS_SERVERS", ""),
+			AuthToken:         getEnv("NATS_AUTH_TOKEN", ""),
+			SubjectUserEvents: getEnv("NATS_SUBJECT_USER_EVENTS", "vihi.user.events.v1"),
+		},
 		Service: ServiceConfig{
 			DefaultPageSize:            getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
 			MaxPageSize:                getEnvAsInt("MAX_PAGE_SIZE", 100),
@@ -158,6 +170,22 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func getEnvAsCSV(key, defaultValue string) []string {
+	raw := strings.TrimSpace(getEnv(key, defaultValue))
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	values := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			values = append(values, part)
+		}
+	}
+	return values
 }
 
 func (c *Config) GetServerAddr() string {

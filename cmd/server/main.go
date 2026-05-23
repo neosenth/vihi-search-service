@@ -20,6 +20,7 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 
+	"vihi-search-service/internal/accountdeletion"
 	"vihi-search-service/internal/aggregator"
 	"vihi-search-service/internal/cache"
 	"vihi-search-service/internal/client"
@@ -129,6 +130,15 @@ func main() {
 	if redisClient != nil {
 		autocompleteService = service.NewAutocompleteService(redisClient, cfg.Redis.KeyPrefix)
 		logger.Info("Initialized autocomplete service")
+	}
+	deletionWorkerCtx, deletionWorkerCancel := context.WithCancel(context.Background())
+	defer deletionWorkerCancel()
+	deletionWorker := accountdeletion.NewWorker(redisClient, cfg.Redis.KeyPrefix, cfg.NATS.Servers, cfg.NATS.AuthToken, cfg.NATS.SubjectUserEvents)
+	if err := deletionWorker.Start(deletionWorkerCtx); err != nil {
+		logger.Warn("Account deletion search cleanup worker disabled", "error", err)
+	} else {
+		defer deletionWorker.Stop()
+		logger.Info("Account deletion search cleanup worker started")
 	}
 
 	// Initialize fuzzy matcher
