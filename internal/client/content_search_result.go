@@ -4,6 +4,7 @@ import (
 	"time"
 
 	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
+	feedv1 "git.xsenth.com/neosenth/vihi-gen-go/feed/v1"
 	"github.com/google/uuid"
 )
 
@@ -26,6 +27,11 @@ type ContentSearchResult struct {
 	PublishedAt      *time.Time
 	ContentType      string
 	VisibilityState  string
+	// DistanceKm is the viewer-relative distance already privacy-gated by
+	// feed-service (shouldExposeExactDistance); 0 when not exposable.
+	DistanceKm float64
+	// Gig carries feed-service's GigSummary for gig posts; nil otherwise.
+	Gig *feedv1.GigSummary
 }
 
 // HashtagSearchResult represents a hashtag search result

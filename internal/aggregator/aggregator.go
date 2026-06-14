@@ -85,6 +85,8 @@ func (a *ResultAggregator) AggregateAndRank(
 					IsBookmarked:     content.IsBookmarked,
 					ContentType:      content.ContentType,
 					VisibilityState:  content.VisibilityState,
+					DistanceKm:       content.DistanceKm,
+					Gig:              content.Gig,
 				},
 			},
 		})
