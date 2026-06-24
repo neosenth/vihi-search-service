@@ -86,7 +86,6 @@ func (a *ResultAggregator) AggregateAndRank(
 					ContentType:      content.ContentType,
 					VisibilityState:  content.VisibilityState,
 					DistanceKm:       content.DistanceKm,
-					Gig:              content.Gig,
 				},
 			},
 		})

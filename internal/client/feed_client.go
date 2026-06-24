@@ -163,8 +163,6 @@ func feedItemToSearchResult(v *feedv1.FeedItem) (*ContentSearchResult, error) {
 		VisibilityState:  v.VisibilityState,
 		// distance_km is already privacy-gated by feed-service; pass through as-is.
 		DistanceKm: v.GetDistanceKm(),
-		// gig is feed's GigSummary (single source of truth); nil for non-gig posts.
-		Gig: v.GetGig(),
 	}, nil
 }
 
