@@ -146,13 +146,20 @@ func Load() (*Config, error) {
 			SubjectUserEvents: getEnv("NATS_SUBJECT_USER_EVENTS", "vihi.user.events.v1"),
 		},
 		Service: ServiceConfig{
-			DefaultPageSize:            getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
-			MaxPageSize:                getEnvAsInt("MAX_PAGE_SIZE", 100),
-			MaxQueryLength:             getEnvAsInt("MAX_QUERY_LENGTH", 100),
-			DefaultLimit:               getEnvAsInt("DEFAULT_LIMIT", 20),
-			ServiceName:                getEnv("SERVICE_NAME", "search-service"),
-			PublicEndpoints:            map[string]bool{}, // Search and SearchAutocomplete are protected (auth required)
-			InternalEndpoints:          make(map[string]bool),
+			DefaultPageSize: getEnvAsInt("DEFAULT_PAGE_SIZE", 20),
+			MaxPageSize:     getEnvAsInt("MAX_PAGE_SIZE", 100),
+			MaxQueryLength:  getEnvAsInt("MAX_QUERY_LENGTH", 100),
+			DefaultLimit:    getEnvAsInt("DEFAULT_LIMIT", 20),
+			ServiceName:     getEnv("SERVICE_NAME", "search-service"),
+			PublicEndpoints: map[string]bool{}, // Search and SearchAutocomplete are protected (auth required)
+			// GetPopularSearches feeds Discover's trending-searches rail via
+			// feed-service's internal client (X-Service-Name only). It was never
+			// registered here, so the call fell through to the protected path and
+			// failed Unauthenticated — leaving the rail silently empty since feed
+			// v0.0.58. No app/gateway caller uses this RPC.
+			InternalEndpoints: map[string]bool{
+				"/search.v1.SearchService/GetPopularSearches": true,
+			},
 			AdminEndpoints:             map[string][]string{},
 			RateLimitEnabled:           getEnvAsBool("RATE_LIMIT_ENABLED", true),
 			RateLimitFailOpen:          getEnvAsBool("RATE_LIMIT_FAIL_OPEN", true),
