@@ -8,8 +8,8 @@ import (
 	"vihi-search-service/internal/service"
 	"vihi-search-service/pkg/errutil"
 
-	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
+	searchv1 "github.com/neosenth/vihi-gen-go/search/v1"
+	"github.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
 )
 
 // SearchHandler implements the SearchService RPC handlers

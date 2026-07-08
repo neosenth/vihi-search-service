@@ -1,7 +1,7 @@
 # Variables
 BINARY_NAME=search-service
 MAIN_PATH=cmd/server/main.go
-SDK_MODULE=git.xsenth.com/neosenth/vihi-gen-go
+SDK_MODULE=github.com/neosenth/vihi-gen-go
 
 .PHONY: all build run update-sdk tidy clean help test test-cover \
         dev deps fmt lint docker-build tag tag-patch tag-minor tag-major

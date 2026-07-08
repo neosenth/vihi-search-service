@@ -8,9 +8,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 
-	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
-	feedv1 "git.xsenth.com/neosenth/vihi-gen-go/feed/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
+	commonv1 "github.com/neosenth/vihi-gen-go/common/v1"
+	feedv1 "github.com/neosenth/vihi-gen-go/feed/v1"
+	"github.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
 
 	"vihi-search-service/internal/middleware"
 )

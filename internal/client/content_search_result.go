@@ -3,7 +3,7 @@ package client
 import (
 	"time"
 
-	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
+	commonv1 "github.com/neosenth/vihi-gen-go/common/v1"
 	"github.com/google/uuid"
 )
 

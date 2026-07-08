@@ -16,8 +16,8 @@ import (
 	"vihi-search-service/internal/observability"
 	"vihi-search-service/pkg/errutil"
 
-	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
-	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
+	commonv1 "github.com/neosenth/vihi-gen-go/common/v1"
+	searchv1 "github.com/neosenth/vihi-gen-go/search/v1"
 )
 
 // SearchService handles unified search across users, content, and hashtags.

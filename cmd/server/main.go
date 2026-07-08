@@ -31,7 +31,7 @@ import (
 	"vihi-search-service/internal/ratelimit"
 	"vihi-search-service/internal/service"
 
-	searchv1connect "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
+	searchv1connect "github.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
 )
 
 func main() {

@@ -8,7 +8,7 @@ import (
 
 	"vihi-search-service/internal/client"
 
-	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
+	searchv1 "github.com/neosenth/vihi-gen-go/search/v1"
 )
 
 // SimilarityFunc returns a similarity score in [0, 1] between two strings (e.g. for fuzzy/typo matching).

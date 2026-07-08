@@ -6,7 +6,7 @@ import (
 
 	"vihi-search-service/internal/client"
 
-	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
+	searchv1 "github.com/neosenth/vihi-gen-go/search/v1"
 )
 
 // Personalizer handles personalized ranking of search results

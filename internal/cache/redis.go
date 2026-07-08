@@ -10,7 +10,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	searchv1 "git.xsenth.com/neosenth/vihi-gen-go/search/v1"
+	searchv1 "github.com/neosenth/vihi-gen-go/search/v1"
 )
 
 // RedisCache provides Redis-based caching for search results
